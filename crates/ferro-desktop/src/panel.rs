@@ -1,0 +1,633 @@
+//! One folder panel.
+
+mod locations;
+mod table;
+
+use std::cell::{Cell, RefCell};
+use std::ffi::OsString;
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
+use std::sync::Arc;
+use std::time::Duration;
+
+use ferro_remote::{Connection, Place};
+use gtk::prelude::*;
+use gtk::{gdk, gio, glib, pango};
+
+use crate::list::{Shown, read_folder};
+use crate::options::Options;
+use crate::trail::Trail;
+use crate::{ask, format};
+use table::{Table, entry_of, leads_up, up_entry};
+
+/// What to select after a folder was read.
+enum Then {
+    /// The first row.
+    Top,
+    /// One name, after going up.
+    Name(OsString),
+    /// What was selected before.
+    Keep,
+}
+
+type Note = Box<dyn Fn(&str)>;
+
+pub struct Panel {
+    pub root: gtk::Box,
+    place: RefCell<Place>,
+    hidden: Cell<bool>,
+    folders_first: Rc<Cell<bool>>,
+    folder_order: gtk::CustomSorter,
+    time: gtk::ColumnViewColumn,
+    insert_moves: Cell<bool>,
+    store: gio::ListStore,
+    selection: gtk::MultiSelection,
+    view: gtk::ColumnView,
+    places: gtk::MenuButton,
+    /// A button for each disk and server, like in the classic file managers.
+    drives: gtk::Box,
+    servers: RefCell<Vec<Arc<Connection>>>,
+    crumbs: gtk::Box,
+    address: gtk::Entry,
+    bar: gtk::Stack,
+    content: gtk::Stack,
+    message: gtk::Label,
+    /// Holds the message, and the focus while there are no rows. A label cannot have it.
+    blank: gtk::Box,
+    /// The name of the selected item, or how many there are.
+    detail: gtk::Label,
+    count: gtk::Label,
+    free: gtk::Label,
+    trail: RefCell<Trail>,
+    monitor: RefCell<Option<gio::FileMonitor>>,
+    reload: RefCell<Option<glib::SourceId>>,
+    /// Counts reads, so that a slow old one cannot replace a newer one.
+    turn: Cell<u32>,
+    /// The rows had the focus before they were cleared for a slow folder.
+    had_focus: Cell<bool>,
+    on_focus: RefCell<Option<Box<dyn Fn()>>>,
+    on_note: RefCell<Option<Note>>,
+    on_place: RefCell<Option<Box<dyn Fn()>>>,
+}
+
+impl Panel {
+    pub fn new(path: PathBuf, options: &Options) -> Rc<Self> {
+        let Table { store, selection, view, time, folder_order, folders_first } =
+            Table::new(options);
+        let crumbs = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+        let scroll = gtk::ScrolledWindow::builder()
+            .child(&crumbs)
+            .hscrollbar_policy(gtk::PolicyType::External)
+            .vscrollbar_policy(gtk::PolicyType::Never)
+            .hexpand(true)
+            .build();
+        let address = gtk::Entry::builder().hexpand(true).build();
+        let bar = gtk::Stack::new();
+        bar.set_hhomogeneous(false);
+        bar.add_named(&scroll, Some("crumbs"));
+        bar.add_named(&address, Some("address"));
+
+        let places = gtk::MenuButton::builder()
+            .icon_name("pan-down-symbolic")
+            .tooltip_text("Places")
+            .build();
+        let drives = gtk::Box::new(gtk::Orientation::Horizontal, 2);
+        let drives_scroll = gtk::ScrolledWindow::builder()
+            .child(&drives)
+            .hscrollbar_policy(gtk::PolicyType::External)
+            .vscrollbar_policy(gtk::PolicyType::Never)
+            .hexpand(true)
+            .build();
+        let free = gtk::Label::new(None);
+        let drive_row = gtk::Box::new(gtk::Orientation::Horizontal, 4);
+        drive_row.add_css_class("drives");
+        drive_row.append(&places);
+        drive_row.append(&drives_scroll);
+        drive_row.append(&free);
+        let head = gtk::Box::new(gtk::Orientation::Horizontal, 4);
+        head.add_css_class("head");
+        head.append(&bar);
+
+        let message = gtk::Label::builder().wrap(true).css_classes(["message"]).build();
+        let content = gtk::Stack::new();
+        let list = gtk::ScrolledWindow::builder().child(&view).build();
+        content.add_named(&list, Some("list"));
+        let blank = gtk::Box::builder().focusable(true).build();
+        message.set_hexpand(true);
+        blank.append(&message);
+        content.add_named(&blank, Some("message"));
+
+        let detail = gtk::Label::builder().xalign(0.0).hexpand(true);
+        let detail = detail.ellipsize(pango::EllipsizeMode::Middle).build();
+        let count = gtk::Label::new(None);
+        let foot = gtk::Box::new(gtk::Orientation::Horizontal, 12);
+        foot.add_css_class("foot");
+        foot.append(&detail);
+        foot.append(&count);
+
+        let root = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        root.add_css_class("panel");
+        root.append(&drive_row);
+        root.append(&head);
+        root.append(&content);
+        root.append(&foot);
+
+        let panel = Rc::new(Self {
+            root,
+            place: RefCell::new(Place::local(path)),
+            hidden: Cell::new(options.hidden_files),
+            folders_first,
+            folder_order,
+            time,
+            insert_moves: Cell::new(options.insert_moves_down),
+            store,
+            selection,
+            view,
+            places: places.clone(),
+            drives,
+            servers: RefCell::default(),
+            crumbs,
+            address,
+            bar,
+            content,
+            message,
+            blank,
+            detail,
+            count,
+            free,
+            trail: RefCell::default(),
+            monitor: RefCell::default(),
+            reload: RefCell::default(),
+            turn: Cell::new(0),
+            had_focus: Cell::new(false),
+            on_focus: RefCell::default(),
+            on_note: RefCell::default(),
+            on_place: RefCell::default(),
+        });
+        panel.connect_signals(&places);
+        panel.start_reading(Then::Top);
+        panel
+    }
+
+    fn connect_signals(self: &Rc<Self>, places: &gtk::MenuButton) {
+        let weak = Rc::downgrade(self);
+        self.view.connect_activate(move |_, position| {
+            if let Some(panel) = weak.upgrade() {
+                panel.open_row(position);
+            }
+        });
+        let weak = Rc::downgrade(self);
+        self.selection.connect_selection_changed(move |_, _, _| {
+            if let Some(panel) = weak.upgrade() {
+                panel.show_count();
+            }
+        });
+        let focus = gtk::EventControllerFocus::new();
+        let weak = Rc::downgrade(self);
+        focus.connect_enter(move |_| {
+            if let Some(panel) = weak.upgrade()
+                && let Some(call) = &*panel.on_focus.borrow()
+            {
+                call();
+            }
+        });
+        self.root.add_controller(focus);
+        // A click on empty space makes the panel active too.
+        let click = gtk::GestureClick::new();
+        click.set_propagation_phase(gtk::PropagationPhase::Capture);
+        let weak = Rc::downgrade(self);
+        click.connect_pressed(move |_, _, _, _| {
+            if let Some(panel) = weak.upgrade()
+                && let Some(call) = &*panel.on_focus.borrow()
+            {
+                call();
+            }
+        });
+        self.root.add_controller(click);
+
+        let weak = Rc::downgrade(self);
+        self.address.connect_activate(move |address| {
+            if let Some(panel) = weak.upgrade() {
+                let text = address.text();
+                let home = panel.home();
+                let path = match text.strip_prefix('~') {
+                    Some(rest) => home.join(rest.trim_start_matches('/')),
+                    None => panel.path().join(text.as_str()),
+                };
+                panel.open_path(path);
+                panel.focus();
+            }
+        });
+        let keys = gtk::EventControllerKey::new();
+        let weak = Rc::downgrade(self);
+        keys.connect_key_pressed(move |_, key, _, _| match weak.upgrade() {
+            Some(panel) if key == gdk::Key::Escape => {
+                panel.bar.set_visible_child_name("crumbs");
+                panel.focus();
+                glib::Propagation::Stop
+            }
+            _ => glib::Propagation::Proceed,
+        });
+        self.address.add_controller(keys);
+
+        let weak = Rc::downgrade(self);
+        places.set_create_popup_func(move |button| {
+            if let Some(panel) = weak.upgrade() {
+                button.set_popover(Some(&panel.build_places_popover()));
+            }
+        });
+    }
+
+    pub fn path(&self) -> PathBuf {
+        self.place.borrow().path.clone()
+    }
+
+    /// The folder and the computer it is on.
+    pub fn place(&self) -> Place {
+        self.place.borrow().clone()
+    }
+
+    /// The home folder on the computer that is shown.
+    pub fn home(&self) -> PathBuf {
+        match &self.place.borrow().server {
+            Some(server) => server.home().to_path_buf(),
+            None => glib::home_dir(),
+        }
+    }
+
+    /// Runs when the panel has something to say.
+    pub fn connect_note(&self, call: impl Fn(&str) + 'static) {
+        *self.on_note.borrow_mut() = Some(Box::new(call));
+    }
+
+    /// Runs when the panel shows another folder.
+    pub fn connect_place(&self, call: impl Fn() + 'static) {
+        *self.on_place.borrow_mut() = Some(Box::new(call));
+    }
+
+    pub fn connect_focus(&self, call: impl Fn() + 'static) {
+        *self.on_focus.borrow_mut() = Some(Box::new(call));
+    }
+
+    pub fn set_active(&self, active: bool) {
+        if active {
+            self.root.add_css_class("active");
+        } else {
+            self.root.remove_css_class("active");
+        }
+    }
+
+    pub fn focus(&self) {
+        // Without rows the message takes the focus, so that it does not leave the panel.
+        if self.content.visible_child_name().as_deref() == Some("message") {
+            self.blank.grab_focus();
+        } else {
+            self.view.grab_focus();
+        }
+    }
+
+    fn has_focus(&self) -> bool {
+        let rows = self.view.focus_child().is_some() || self.view.has_focus();
+        rows || self.blank.has_focus()
+    }
+
+    /// The heading that sorts the rows, and whether the order is reversed.
+    pub fn order(&self) -> (String, bool) {
+        let sorter = self.view.sorter().and_downcast::<gtk::ColumnViewSorter>();
+        let column = sorter.as_ref().and_then(|sorter| sorter.primary_sort_column());
+        let name = column.and_then(|column| column.title()).unwrap_or_default();
+        let reverse = sorter.is_some_and(|s| s.primary_sort_order() == gtk::SortType::Descending);
+        (name.into(), reverse)
+    }
+
+    pub fn sort(&self, name: &str, reverse: bool) {
+        let columns = self.view.columns();
+        let column = (0..columns.n_items())
+            .filter_map(|i| columns.item(i).and_downcast::<gtk::ColumnViewColumn>())
+            .find(|c| c.title().is_some_and(|title| title == name));
+        let order = if reverse { gtk::SortType::Descending } else { gtk::SortType::Ascending };
+        if column.is_some() {
+            self.view.sort_by_column(column.as_ref(), order);
+        }
+    }
+
+    /// The address or the list of places has the focus.
+    pub fn is_busy(&self) -> bool {
+        let writing = self.bar.visible_child_name().is_some_and(|name| name == "address");
+        writing || self.places_open()
+    }
+
+    pub fn open_places(&self) {
+        self.places.popup();
+    }
+
+    pub fn places_open(&self) -> bool {
+        self.places.is_active()
+    }
+
+    pub fn apply_options(self: &Rc<Self>, options: &Options) {
+        self.insert_moves.set(options.insert_moves_down);
+        self.time.set_visible(options.show_time);
+        if self.folders_first.replace(options.folders_first) != options.folders_first {
+            self.folder_order.changed(gtk::SorterChange::Different);
+        }
+        if self.hidden.replace(options.hidden_files) != options.hidden_files {
+            self.start_reading(Then::Keep);
+        }
+    }
+
+    /// The exact paths of the selected items.
+    pub fn selected(&self) -> Vec<PathBuf> {
+        let path = self.path();
+        let items = self.selected_objects();
+        let items = items.iter().filter(|object| !leads_up(&entry_of(*object)));
+        items.map(|object| path.join(&entry_of(object).name)).collect()
+    }
+
+    fn selected_objects(&self) -> Vec<glib::Object> {
+        let set = self.selection.selection();
+        let mut found = Vec::new();
+        if let Some((iter, first)) = gtk::BitsetIter::init_first(&set) {
+            found.extend(self.selection.item(first));
+            for next in iter {
+                found.extend(self.selection.item(next));
+            }
+        }
+        found
+    }
+
+    /// Adds the row with the focus to the selection, or takes it out, and goes to the next row.
+    pub fn toggle_selection(&self) {
+        let selected = self.selection.selection();
+        // The first cell knows its position, see `name_column`.
+        let mut row = self.view.root().and_then(|root| root.focus());
+        while let Some(widget) = row.take_if(|w| w.type_().name() != "GtkColumnViewRowWidget") {
+            row = widget.parent();
+        }
+        let name = row.and_then(|row| row.first_child()?.first_child());
+        let position = name.and_then(|name| name.widget_name().parse().ok());
+        let position = position.unwrap_or_else(|| selected.maximum());
+        if position >= self.selection.n_items() {
+            return;
+        }
+        if selected.contains(position) {
+            self.selection.unselect_item(position);
+        } else {
+            self.selection.select_item(position, false);
+        }
+        let step = u32::from(self.insert_moves.get());
+        let next = (position + step).min(self.selection.n_items() - 1);
+        self.view.scroll_to(next, None, gtk::ListScrollFlags::FOCUS, None);
+    }
+
+    fn open_row(self: &Rc<Self>, position: u32) {
+        let Some(object) = self.selection.item(position) else { return };
+        let entry = entry_of(&object);
+        if leads_up(&entry) {
+            drop(entry);
+            return self.go_up();
+        }
+        let path = self.path().join(&entry.name);
+        if entry.folder {
+            drop(entry);
+            self.open_path(path);
+        } else if !self.place.borrow().is_local() {
+            if let Some(call) = &*self.on_note.borrow() {
+                call(ask::COPY_TO_OPEN);
+            }
+        } else {
+            let window = self.root.root().and_downcast::<gtk::Window>();
+            gtk::FileLauncher::new(Some(&gio::File::for_path(path))).launch(
+                window.as_ref(),
+                gio::Cancellable::NONE,
+                |_| {},
+            );
+        }
+    }
+
+    /// Opens a folder on the same computer and remembers the current one.
+    pub fn open_path(self: &Rc<Self>, path: PathBuf) {
+        self.open_place(self.place().with_path(path));
+    }
+
+    /// Opens a folder on any computer and remembers the current one.
+    pub fn open_place(self: &Rc<Self>, place: Place) {
+        self.bar.set_visible_child_name("crumbs");
+        if place == self.place() {
+            return;
+        }
+        self.trail.borrow_mut().leave(self.place());
+        self.show_place(place, Then::Top);
+    }
+
+    /// Forgets a closed connection. With `new`, the panel shows the same folder there.
+    pub fn forget_connection(
+        self: &Rc<Self>,
+        old: &Arc<Connection>,
+        new: Option<&Arc<Connection>>,
+    ) {
+        self.trail.borrow_mut().forget_connection(old);
+        let place = self.place();
+        if place.uses(old) {
+            let next = match new {
+                Some(new) => Place::on(new, place.path),
+                None => Place::local(glib::home_dir()),
+            };
+            self.show_place(next, Then::Top);
+        }
+    }
+
+    pub fn go_home(self: &Rc<Self>) {
+        self.open_path(self.home());
+    }
+
+    pub fn go_up(self: &Rc<Self>) {
+        let place = self.place();
+        if let (Some(parent), Some(name)) = (place.parent(), place.path.file_name()) {
+            let name = Then::Name(name.to_os_string());
+            self.trail.borrow_mut().leave(place);
+            self.show_place(parent, name);
+        }
+    }
+
+    pub fn go_back(self: &Rc<Self>) {
+        let place = self.trail.borrow_mut().go_back(self.place());
+        if let Some(place) = place {
+            self.show_place(place, Then::Top);
+        }
+    }
+
+    pub fn go_forward(self: &Rc<Self>) {
+        let place = self.trail.borrow_mut().go_forward(self.place());
+        if let Some(place) = place {
+            self.show_place(place, Then::Top);
+        }
+    }
+
+    pub fn edit_address(&self) {
+        self.address.set_text(&self.path().to_string_lossy());
+        self.bar.set_visible_child_name("address");
+        self.address.grab_focus();
+    }
+
+    fn show_place(self: &Rc<Self>, place: Place, then: Then) {
+        *self.place.borrow_mut() = place;
+        self.start_reading(then);
+    }
+
+    /// Reads the folder again soon. Many changes at once lead to one read.
+    pub fn refresh(self: &Rc<Self>) {
+        if self.reload.borrow().is_some() {
+            return;
+        }
+        let weak = Rc::downgrade(self);
+        let id = glib::timeout_add_local_once(Duration::from_millis(250), move || {
+            if let Some(panel) = weak.upgrade() {
+                panel.reload.borrow_mut().take();
+                panel.start_reading(Then::Keep);
+            }
+        });
+        *self.reload.borrow_mut() = Some(id);
+    }
+
+    fn start_reading(self: &Rc<Self>, then: Then) {
+        let turn = self.turn.get() + 1;
+        self.turn.set(turn);
+        let (place, hidden) = (self.place(), self.hidden.get());
+        if !matches!(then, Then::Keep) {
+            self.show_crumbs();
+            if let Some(call) = &*self.on_place.borrow() {
+                call();
+            }
+            match place.server {
+                Some(_) => *self.monitor.borrow_mut() = None,
+                None => self.watch_folder(&place.path),
+            }
+            if !place.is_local() {
+                // The answer can take a while, and the old rows belong to another folder.
+                self.had_focus.set(self.had_focus.get() || self.has_focus());
+                self.store.remove_all();
+                self.free.set_text("");
+                self.message.set_text("Reading the folder…");
+                self.content.set_visible_child_name("message");
+            }
+        }
+        let panel = Rc::clone(self);
+        glib::spawn_future_local(async move {
+            let result = gio::spawn_blocking(move || read_folder(&place, hidden)).await;
+            if panel.turn.get() == turn {
+                let broken = |_| Err("This folder cannot be opened.".to_string());
+                panel.show_content(result.unwrap_or_else(broken), then);
+            }
+        });
+    }
+
+    fn watch_folder(self: &Rc<Self>, path: &Path) {
+        let file = gio::File::for_path(path);
+        let monitor =
+            file.monitor_directory(gio::FileMonitorFlags::WATCH_MOVES, gio::Cancellable::NONE).ok();
+        if let Some(monitor) = &monitor {
+            let weak = Rc::downgrade(self);
+            monitor.connect_changed(move |_, _, _, _| {
+                if let Some(panel) = weak.upgrade() {
+                    panel.refresh();
+                }
+            });
+        }
+        *self.monitor.borrow_mut() = monitor;
+    }
+
+    fn show_content(&self, result: Shown, then: Then) {
+        let had_focus = self.had_focus.take() || self.has_focus();
+        let content = match result {
+            Ok(content) => content,
+            Err(text) => {
+                self.store.remove_all();
+                self.free.set_text("");
+                self.message.set_text(&text);
+                self.content.set_visible_child_name("message");
+                if had_focus {
+                    self.blank.grab_focus();
+                }
+                self.show_count();
+                return;
+            }
+        };
+        let keep: Vec<OsString> = match then {
+            Then::Top => Vec::new(),
+            Then::Name(name) => vec![name],
+            Then::Keep => {
+                self.selected_objects().iter().map(|object| entry_of(object).name.clone()).collect()
+            }
+        };
+        let top = self.selection.selection().minimum();
+        let reading_again = !keep.is_empty();
+
+        let up = self.path().parent().is_some().then(up_entry);
+        let entries = up.into_iter().chain(content.entries);
+        let rows: Vec<_> = entries.map(glib::BoxedAnyObject::new).collect();
+        self.store.splice(0, self.store.n_items(), &rows);
+        if rows.is_empty() {
+            self.message.set_text("This folder is empty.");
+        }
+        self.content.set_visible_child_name(if rows.is_empty() { "message" } else { "list" });
+        self.free.set_text(
+            &content.free.map(|free| format!("{} free", format::size(free))).unwrap_or_default(),
+        );
+
+        let selected = gtk::Bitset::new_empty();
+        for position in 0..self.selection.n_items() {
+            let found =
+                self.selection.item(position).is_some_and(|o| keep.contains(&entry_of(&o).name));
+            if found {
+                selected.add(position);
+            }
+        }
+        if !rows.is_empty() {
+            let mut goal = if selected.is_empty() { 0 } else { selected.minimum() };
+            if selected.is_empty() {
+                // The selected items are gone, so the next one takes their place.
+                if reading_again && top != u32::MAX {
+                    goal = top.min(self.selection.n_items() - 1);
+                }
+                selected.add(goal);
+            }
+            let all = gtk::Bitset::new_range(0, self.selection.n_items());
+            let flags =
+                if had_focus { gtk::ListScrollFlags::FOCUS } else { gtk::ListScrollFlags::NONE };
+            if had_focus {
+                // GTK would look for another place when the message with the focus is hidden.
+                self.view.grab_focus();
+            }
+            self.view.scroll_to(goal, None, flags, None);
+            self.selection.set_selection(&selected, &all);
+        } else if had_focus {
+            self.blank.grab_focus();
+        }
+        self.show_count();
+    }
+
+    fn show_count(&self) {
+        let mut selected = self.selected_objects();
+        let up = self.selection.item(0).is_some_and(|object| leads_up(&entry_of(&object)));
+        let all = self.selection.n_items() as usize - usize::from(up);
+        self.count.set_text(&format::items(all));
+        if let [only] = selected.as_slice() {
+            let entry = entry_of(only);
+            self.detail.set_text(if leads_up(&entry) { "Folder above" } else { &entry.shown });
+            return;
+        }
+        selected.retain(|object| !leads_up(&entry_of(object)));
+        if selected.is_empty() {
+            self.detail.set_text("");
+            return;
+        }
+        let bytes =
+            selected.iter().map(|o| entry_of(o)).filter(|e| !e.folder).map(|e| e.size).sum();
+        let mut text = format!("{} of {} selected", selected.len(), format::items(all));
+        if bytes > 0 {
+            text.push_str(&format!(", {}", format::size(bytes)));
+        }
+        self.detail.set_text(&text);
+    }
+}

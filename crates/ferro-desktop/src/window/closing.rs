@@ -1,0 +1,66 @@
+//! Closing the window without losing work.
+
+use super::*;
+
+impl App {
+    pub(super) fn is_busy(&self) -> bool {
+        self.jobs.count() > 0 || self.command.is_running()
+    }
+
+    pub(super) fn handle_close(self: &Rc<Self>) -> glib::Propagation {
+        if !self.closing.get() && !self.is_busy() && self.options.borrow().confirm_exit {
+            let mut sheet = Sheet::new("Close Ferro?", "");
+            sheet.button(&self.sheets, "Cancel", Look::Plain, || {});
+            let close = weak_call(self, |app| {
+                app.closing.set(true);
+                app.window.close();
+            });
+            sheet.button(&self.sheets, "Close", Look::Main, close);
+            // One question is enough, even if the window is closed again.
+            if !self.sheets.is_open() {
+                self.sheets.show(sheet);
+            }
+            return glib::Propagation::Stop;
+        }
+        if self.closing.get() || !self.is_busy() {
+            let places = self.panels.each_ref().map(|panel| panel.place());
+            self.options.borrow_mut().save_folders(places, &self.options_file);
+            return glib::Propagation::Proceed;
+        }
+        if self.jobs.count() == 0 {
+            let text = "If you close Ferro now, the command is stopped.";
+            let mut sheet = Sheet::new("A command is still running", text);
+            sheet.button(&self.sheets, "Keep open", Look::Main, || {});
+            let stop = weak_call(self, |app| {
+                app.command.kill();
+                app.closing.set(true);
+                app.window.close();
+            });
+            sheet.button(&self.sheets, "Stop and close", Look::Plain, stop);
+            if !self.sheets.is_open() {
+                self.sheets.show(sheet);
+            }
+            return glib::Propagation::Stop;
+        }
+        let mut sheet = Sheet::new("A job is still running", ask::STILL_RUNNING);
+        sheet.button(&self.sheets, "Keep open", Look::Main, || {});
+        let cancel = weak_call(self, |app| {
+            app.closing.set(true);
+            app.jobs.cancel_all();
+            app.command.kill();
+            let weak = Rc::downgrade(app);
+            // The jobs clean up first.
+            glib::timeout_add_local(Duration::from_millis(50), move || match weak.upgrade() {
+                Some(app) if app.jobs.count() > 0 => glib::ControlFlow::Continue,
+                Some(app) => {
+                    app.window.close();
+                    glib::ControlFlow::Break
+                }
+                None => glib::ControlFlow::Break,
+            });
+        });
+        sheet.button(&self.sheets, "Cancel job and close", Look::Plain, cancel);
+        self.sheets.show(sheet);
+        glib::Propagation::Stop
+    }
+}

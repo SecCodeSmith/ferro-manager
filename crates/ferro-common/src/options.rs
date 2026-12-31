@@ -1,0 +1,190 @@
+//! The settings of the app, in `settings.toml`.
+
+use std::io::Write;
+use std::os::unix::fs::OpenOptionsExt;
+use std::path::{Path, PathBuf};
+
+use ferro_core::Answer;
+use ferro_remote::Place;
+use serde::{Deserialize, Serialize};
+
+/// What happens with a name that is in use.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Conflict {
+    #[default]
+    Ask,
+    Skip,
+    KeepBoth,
+}
+
+/// Every setting. A missing one has its default value, so old files keep working.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "kebab-case")]
+pub struct Options {
+    // Copying and start
+    pub conflict: Conflict,
+    pub compare_copies: bool,
+    pub remember_folders: bool,
+    // File list
+    pub hidden_files: bool,
+    pub folders_first: bool,
+    pub show_time: bool,
+    pub insert_moves_down: bool,
+    // Confirmation
+    pub confirm_copy: bool,
+    pub confirm_move: bool,
+    pub confirm_trash: bool,
+    pub confirm_exit: bool,
+    // Colours
+    pub dark: bool,
+    // Layout
+    pub key_bar: bool,
+    /// One panel above the other.
+    pub stacked: bool,
+    /// The folders of the last time, left and right.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub folders: Vec<PathBuf>,
+}
+
+impl Default for Options {
+    fn default() -> Self {
+        Self {
+            conflict: Conflict::Ask,
+            compare_copies: false,
+            remember_folders: false,
+            hidden_files: false,
+            folders_first: true,
+            show_time: true,
+            insert_moves_down: true,
+            confirm_copy: false,
+            confirm_move: false,
+            confirm_trash: false,
+            confirm_exit: false,
+            dark: false,
+            key_bar: true,
+            stacked: false,
+            folders: Vec::new(),
+        }
+    }
+}
+
+impl Options {
+    /// The answer for all conflicts, or nothing if Ferro should ask.
+    pub fn conflict_answer(&self) -> Option<Answer> {
+        match self.conflict {
+            Conflict::Ask => None,
+            Conflict::Skip => Some(Answer::Skip),
+            Conflict::KeepBoth => Some(Answer::KeepBoth),
+        }
+    }
+
+    /// The choices for a new job of the library.
+    pub fn job_options(&self) -> ferro_core::Options {
+        ferro_core::Options {
+            // Without this setting the library still checks moves between disks.
+            verify: self.compare_copies.then_some(true),
+            on_conflict: self.conflict_answer(),
+            confirmed_items: None,
+        }
+    }
+
+    /// Reads the file. A missing file means the default values.
+    /// The folder that a panel shows first: the given one, the one of last time, or home.
+    pub fn start_folder(&self, index: usize, given: &[PathBuf]) -> PathBuf {
+        let last = || {
+            let path = self.folders.get(index).filter(|_| self.remember_folders);
+            path.filter(|path| path.is_dir()).cloned()
+        };
+        given.get(index).cloned().or_else(last).unwrap_or_else(crate::home)
+    }
+
+    /// Remembers the folders for the next start. A panel with a server starts at home.
+    pub fn save_folders(&mut self, places: [Place; 2], file: &Path) {
+        if self.remember_folders {
+            let folder = |place: Place| if place.is_local() { place.path } else { crate::home() };
+            self.folders = places.map(folder).to_vec();
+            // The app is closing, so there is nobody to tell.
+            let _ = self.save(file);
+        }
+    }
+
+    pub fn load(path: &Path) -> Result<Self, String> {
+        match std::fs::read_to_string(path) {
+            Ok(text) => toml::from_str(&text).map_err(|e| e.message().to_string()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Self::default()),
+            Err(e) => Err(e.to_string()),
+        }
+    }
+
+    /// Replaces the file in one step. A file that cannot be understood is never overwritten.
+    pub fn save(&self, path: &Path) -> Result<(), String> {
+        Self::load(path)?;
+        let text = toml::to_string(self).map_err(|e| e.to_string())?;
+        let part = path.with_extension(format!("{}.part", std::process::id()));
+        let write = || {
+            std::fs::create_dir_all(path.parent().unwrap_or(Path::new("/")))?;
+            let mut options = std::fs::OpenOptions::new();
+            let mut file =
+                options.write(true).create(true).truncate(true).mode(0o600).open(&part)?;
+            file.write_all(text.as_bytes())?;
+            file.sync_all()?;
+            std::fs::rename(&part, path)
+        };
+        write().map_err(|e: std::io::Error| e.to_string())
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+
+    fn folder(name: &str) -> PathBuf {
+        let path =
+            std::env::temp_dir().join(format!("ferro-options-{name}-{}", std::process::id()));
+        std::fs::create_dir_all(&path).unwrap();
+        path
+    }
+
+    /// Scenario: Settings are kept
+    #[test]
+    fn kept() {
+        let folder = folder("kept");
+        let path = folder.join("new/settings.toml");
+        assert_eq!(Options::load(&path).unwrap(), Options::default());
+        let options = Options {
+            conflict: Conflict::KeepBoth,
+            dark: true,
+            folders: vec!["/srv".into(), "/home".into()],
+            ..Options::default()
+        };
+        options.save(&path).unwrap();
+        assert_eq!(Options::load(&path).unwrap(), options);
+        assert_eq!(std::fs::read_dir(folder.join("new")).unwrap().count(), 1);
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    /// Scenario: Settings of another version
+    #[test]
+    fn other_version() {
+        let folder = folder("version");
+        let path = folder.join("settings.toml");
+        std::fs::write(&path, "dark = true\nfrom-the-future = 3\n").unwrap();
+        let expected = Options { dark: true, ..Options::default() };
+        assert_eq!(Options::load(&path).unwrap(), expected);
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    /// Scenario: Damaged settings
+    #[test]
+    fn damaged() {
+        let folder = folder("damaged");
+        let path = folder.join("settings.toml");
+        std::fs::write(&path, "dark = maybe").unwrap();
+        assert!(Options::load(&path).is_err());
+        assert!(Options::default().save(&path).is_err());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "dark = maybe");
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+}

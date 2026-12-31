@@ -1,0 +1,313 @@
+//! One folder panel.
+
+use std::cmp::Ordering;
+use std::collections::HashSet;
+use std::ffi::OsString;
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::mpsc::{Receiver, channel};
+use std::time::{Duration, SystemTime};
+
+use ferro_common::list::{Entry, Shown, read_folder};
+use ferro_common::options::Options;
+use ferro_common::trail::Trail;
+use ferro_common::{format, home};
+use ferro_remote::{Connection, Place};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Sort {
+    Name,
+    Size,
+    Modified,
+}
+
+/// Where the cursor goes after reading.
+enum Then {
+    Top,
+    Name(OsString),
+    Keep,
+}
+
+pub struct Panel {
+    pub place: Place,
+    /// They always belong to `place`. While another folder is read, there are none.
+    pub entries: Vec<Entry>,
+    pub free: Option<u64>,
+    /// Shown instead of the entries.
+    pub message: String,
+    /// The row with the cursor. Row 0 leads to the folder above, if there is one.
+    pub cursor: usize,
+    /// The first visible row, and the number of rows that fit.
+    pub top: usize,
+    pub height: usize,
+    pub picked: HashSet<OsString>,
+    pub sort: Sort,
+    pub reverse: bool,
+    folders_first: bool,
+    hidden: bool,
+    trail: Trail,
+    reading: Option<(Receiver<Shown>, Then)>,
+    /// When the folder itself was changed last, to notice changes of other programs.
+    changed: Option<SystemTime>,
+}
+
+impl Panel {
+    pub fn new(path: PathBuf, options: &Options) -> Self {
+        let mut panel = Self {
+            place: Place::local(path),
+            entries: Vec::new(),
+            free: None,
+            message: String::new(),
+            cursor: 0,
+            top: 0,
+            height: 1,
+            picked: HashSet::new(),
+            sort: Sort::Name,
+            reverse: false,
+            folders_first: options.folders_first,
+            hidden: options.hidden_files,
+            trail: Trail::default(),
+            reading: None,
+            changed: None,
+        };
+        panel.start_reading(Then::Top);
+        panel
+    }
+
+    pub fn use_options(&mut self, options: &Options) {
+        let other = (options.folders_first, options.hidden_files);
+        if other != (self.folders_first, self.hidden) {
+            (self.folders_first, self.hidden) = other;
+            self.start_reading(Then::Keep);
+        }
+    }
+
+    // ----- Rows -----
+
+    fn has_up(&self) -> bool {
+        self.place.path.parent().is_some()
+    }
+
+    pub fn rows(&self) -> usize {
+        self.entries.len() + usize::from(self.has_up())
+    }
+
+    /// The entry in a row, or nothing for the folder above.
+    pub fn entry(&self, row: usize) -> Option<&Entry> {
+        self.entries.get(row.checked_sub(usize::from(self.has_up()))?)
+    }
+
+    pub fn is_picked(&self, entry: &Entry) -> bool {
+        self.picked.contains(&entry.name)
+    }
+
+    /// The selected items, or the one with the cursor.
+    pub fn selected(&self) -> Vec<PathBuf> {
+        let path = |entry: &Entry| self.place.path.join(&entry.name);
+        if self.picked.is_empty() {
+            return self.entry(self.cursor).map(path).into_iter().collect();
+        }
+        self.entries.iter().filter(|entry| self.is_picked(entry)).map(path).collect()
+    }
+
+    pub fn toggle_pick(&mut self, step: isize) {
+        if let Some(name) = self.entry(self.cursor).map(|entry| entry.name.clone())
+            && !self.picked.remove(&name)
+        {
+            self.picked.insert(name);
+        }
+        let last = self.rows().saturating_sub(1);
+        self.cursor = self.cursor.saturating_add_signed(step).min(last);
+    }
+
+    pub fn pick_all(&mut self) {
+        let all = self.entries.iter().map(|entry| entry.name.clone());
+        self.picked =
+            if self.picked.len() == self.entries.len() { HashSet::new() } else { all.collect() };
+    }
+
+    /// `3 of 12 items selected, 4 MB`, like in the desktop app.
+    pub fn describe_count(&self) -> String {
+        let all = format::items(self.entries.len());
+        if self.picked.is_empty() {
+            return all;
+        }
+        let picked = self.entries.iter().filter(|entry| self.is_picked(entry) && !entry.folder);
+        let bytes: u64 = picked.map(|entry| entry.size).sum();
+        let size = if bytes > 0 { format!(", {}", format::size(bytes)) } else { String::new() };
+        format!("{} of {all} selected{size}", self.picked.len())
+    }
+
+    // ----- Moving around -----
+
+    pub fn home(&self) -> PathBuf {
+        match &self.place.server {
+            Some(server) => server.home().to_path_buf(),
+            None => home(),
+        }
+    }
+
+    /// Opens a folder on the same computer.
+    pub fn open_path(&mut self, path: PathBuf) {
+        self.open_place(self.place.with_path(path));
+    }
+
+    pub fn open_place(&mut self, place: Place) {
+        if place != self.place {
+            self.trail.leave(self.place.clone());
+            self.show_place(place, Then::Top);
+        }
+    }
+
+    pub fn go_up(&mut self) {
+        if let (Some(parent), Some(name)) = (self.place.parent(), self.place.path.file_name()) {
+            let name = name.to_os_string();
+            self.trail.leave(self.place.clone());
+            self.show_place(parent, Then::Name(name));
+        }
+    }
+
+    pub fn go_back(&mut self) {
+        if let Some(place) = self.trail.go_back(self.place.clone()) {
+            self.show_place(place, Then::Top);
+        }
+    }
+
+    pub fn go_forward(&mut self) {
+        if let Some(place) = self.trail.go_forward(self.place.clone()) {
+            self.show_place(place, Then::Top);
+        }
+    }
+
+    /// Forgets a closed connection. With `new`, the panel shows the same folder there.
+    pub fn forget_connection(&mut self, old: &Arc<Connection>, new: Option<&Arc<Connection>>) {
+        self.trail.forget_connection(old);
+        if self.place.uses(old) {
+            let place = match new {
+                Some(new) => Place::on(new, self.place.path.clone()),
+                None => Place::local(home()),
+            };
+            self.show_place(place, Then::Top);
+        }
+    }
+
+    fn show_place(&mut self, place: Place, then: Then) {
+        self.place = place;
+        // The old entries belong to another folder. A key must never reach them.
+        self.entries.clear();
+        self.picked.clear();
+        self.free = None;
+        self.cursor = 0;
+        self.top = 0;
+        self.start_reading(then);
+    }
+
+    // ----- Reading -----
+
+    pub fn refresh(&mut self) {
+        // A folder that is just being opened keeps the place for its cursor.
+        let then = match self.reading.take() {
+            Some((_, then)) => then,
+            None => Then::Keep,
+        };
+        self.start_reading(then);
+    }
+
+    fn start_reading(&mut self, then: Then) {
+        let (send, news) = channel();
+        let (place, hidden) = (self.place.clone(), self.hidden);
+        std::thread::spawn(move || {
+            // Nobody listens any more if another folder was opened meanwhile.
+            let _ = send.send(read_folder(&place, hidden));
+        });
+        self.reading = Some((news, then));
+        // Most folders are read at once. Then keys that were pressed quickly find their rows.
+        self.take_content(Duration::from_millis(120));
+        if self.reading.is_some() && self.entries.is_empty() {
+            self.message = "Reading the folder…".into();
+        }
+    }
+
+    pub fn is_reading(&self) -> bool {
+        self.reading.is_some()
+    }
+
+    /// Takes the content of the folder when it has arrived.
+    pub fn take_content(&mut self, time: Duration) {
+        use std::sync::mpsc::RecvTimeoutError::Timeout;
+        let Some((news, _)) = &self.reading else { return };
+        let shown = match news.recv_timeout(time) {
+            Err(Timeout) => return,
+            Ok(shown) => shown,
+            Err(_) => Err("This folder cannot be opened.".into()),
+        };
+        if let Some((_, then)) = self.reading.take() {
+            self.show_content(shown, then);
+        }
+    }
+
+    /// Reads a local folder again if another program changed it.
+    pub fn refresh_if_changed(&mut self) {
+        if self.reading.is_none() && self.read_change_time() != self.changed {
+            self.refresh();
+        }
+    }
+
+    fn read_change_time(&self) -> Option<SystemTime> {
+        match self.place.server {
+            Some(_) => None,
+            None => std::fs::metadata(&self.place.path).and_then(|meta| meta.modified()).ok(),
+        }
+    }
+
+    fn show_content(&mut self, shown: Shown, then: Then) {
+        self.changed = self.read_change_time();
+        let under = self.entry(self.cursor).map(|entry| entry.name.clone());
+        self.message.clear();
+        match shown {
+            Ok(content) => (self.entries, self.free) = (content.entries, content.free),
+            Err(text) => {
+                self.entries.clear();
+                self.free = None;
+                self.message = text;
+            }
+        }
+        let there: HashSet<_> = self.entries.iter().map(|entry| &entry.name).collect();
+        self.picked.retain(|name| there.contains(name));
+        self.sort_entries();
+        let name = match then {
+            Then::Top => return self.cursor = 0,
+            Then::Name(name) => Some(name),
+            Then::Keep => under,
+        };
+        self.move_cursor_to(name);
+    }
+
+    /// Puts the cursor on a name. If it is gone, the next one takes its place.
+    fn move_cursor_to(&mut self, name: Option<OsString>) {
+        let found = name.and_then(|name| self.entries.iter().position(|entry| entry.name == name));
+        let row = found.map(|index| index + usize::from(self.has_up()));
+        self.cursor = row.unwrap_or(self.cursor).min(self.rows().saturating_sub(1));
+    }
+
+    pub fn sort_by(&mut self, sort: Sort, reverse: bool) {
+        let under = self.entry(self.cursor).map(|entry| entry.name.clone());
+        (self.sort, self.reverse) = (sort, reverse);
+        self.sort_entries();
+        self.move_cursor_to(under);
+    }
+
+    fn sort_entries(&mut self) {
+        let (sort, reverse, folders_first) = (self.sort, self.reverse, self.folders_first);
+        self.entries.sort_by(|a, b| {
+            let folders = if folders_first { b.folder.cmp(&a.folder) } else { Ordering::Equal };
+            let names = format::compare_names(&a.shown, &b.shown);
+            let order = match sort {
+                Sort::Name => names,
+                Sort::Size => a.size.cmp(&b.size).then(names),
+                Sort::Modified => a.modified.cmp(&b.modified).then(names),
+            };
+            folders.then(if reverse { order.reverse() } else { order })
+        });
+    }
+}

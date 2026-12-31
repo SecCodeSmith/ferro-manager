@@ -1,0 +1,26 @@
+//! SSH connections, SSH keys and file transfers over SFTP for the Ferro file manager.
+//!
+//! [`connect`] reaches a server and checks its host key. Only then can [`Handshake::login`] send
+//! a password or use a key. A [`Connection`] lists folders, and [`Transfer::start`] copies items
+//! between this computer and a server, or between two servers.
+//!
+//! The behaviour is specified in `openspec/changes/add-remote-connections`.
+
+mod connection;
+mod error;
+mod files;
+mod hosts;
+mod keys;
+mod place;
+mod settings;
+mod storage;
+mod transfer;
+
+pub use connection::{Connection, Handshake, Item, connect};
+pub use error::Error;
+pub use hosts::Trust;
+pub use keys::{Authorized, Key, Keys};
+pub use place::Place;
+pub use settings::{Login, Profile, Settings};
+pub use transfer::Transfer;
+pub use zeroize::Zeroizing;

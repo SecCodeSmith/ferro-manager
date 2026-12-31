@@ -1,0 +1,392 @@
+#![allow(clippy::unwrap_used)]
+
+use std::fs;
+
+use ferro_core::{Config, Probe};
+use ratatui::Terminal;
+use ratatui::backend::TestBackend;
+use tempfile::TempDir;
+
+use super::folders::parse_mounts;
+use super::*;
+
+/// The app with two folders, without a real terminal.
+struct Test {
+    app: App,
+    root: PathBuf,
+    _dir: TempDir,
+}
+
+fn engine(root: &Path) -> Engine {
+    Engine::open(Config {
+        state_dir: root.join("state"),
+        home_trash: root.join("Trash"),
+        probe: Probe::default(),
+    })
+    .unwrap()
+}
+
+impl Test {
+    fn new() -> Self {
+        let dir = TempDir::new().unwrap();
+        let root = fs::canonicalize(dir.path()).unwrap();
+        for folder in ["from", "to", "from/photos"] {
+            fs::create_dir(root.join(folder)).unwrap();
+        }
+        for (name, text) in [("a.txt", "new a"), ("b.txt", "b"), ("c.txt", "c")] {
+            fs::write(root.join("from").join(name), text).unwrap();
+        }
+        let folders = [root.join("from"), root.join("to")];
+        let app = App::new(engine(&root), &root.join("config"), root.join("ssh"), &folders);
+        let mut test = Self { app, root, _dir: dir };
+        test.settle();
+        test
+    }
+
+    /// Waits until nothing is running any more, or a question is open.
+    fn settle(&mut self) {
+        let start = Instant::now();
+        loop {
+            self.app.update();
+            let busy = self.app.waiting > 0
+                || !self.app.jobs.is_empty()
+                || self.app.panels.iter().any(Panel::is_reading);
+            if !busy || (self.app.waiting == 0 && !self.app.dialogs.is_empty()) {
+                return;
+            }
+            assert!(start.elapsed() < Duration::from_secs(10), "still busy");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    fn press(&mut self, code: KeyCode, modifiers: KeyModifiers) {
+        self.app.handle_key(KeyEvent::new(code, modifiers));
+        self.settle();
+    }
+
+    fn keys(&mut self, codes: &[KeyCode]) {
+        codes.iter().for_each(|code| self.press(*code, KeyModifiers::NONE));
+    }
+
+    fn type_text(&mut self, text: &str) {
+        text.chars().for_each(|c| self.press(KeyCode::Char(c), KeyModifiers::NONE));
+    }
+
+    /// Puts the cursor on an item of the active panel.
+    fn on(&mut self, name: &str) {
+        let panel = self.app.active_panel();
+        let found =
+            (0..panel.rows()).find(|row| panel.entry(*row).is_some_and(|e| e.shown == name));
+        panel.cursor = found.unwrap_or_else(|| panic!("{name} is not there"));
+    }
+
+    fn screen_of(&mut self, width: u16, height: u16) -> Vec<String> {
+        let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
+        terminal.draw(|frame| crate::draw::draw(frame, &mut self.app, true)).unwrap();
+        let buffer = terminal.backend().buffer();
+        let line = |y| (0..width).map(|x| buffer[(x, y)].symbol()).collect::<String>();
+        (0..height).map(line).collect()
+    }
+
+    fn screen(&mut self) -> String {
+        self.screen_of(110, 32).join("\n")
+    }
+
+    fn title(&self) -> &str {
+        self.app.dialogs.front().map_or("", |dialog| &dialog.title)
+    }
+
+    fn read(&self, path: &str) -> String {
+        fs::read_to_string(self.root.join(path)).unwrap_or_else(|_| "missing".into())
+    }
+}
+
+/// Scenario: Copy with the keyboard
+#[test]
+fn copy() {
+    let mut test = Test::new();
+    test.on("a.txt");
+    test.keys(&[KeyCode::Insert, KeyCode::Insert, KeyCode::F(5)]);
+    assert_eq!((test.read("to/a.txt"), test.read("to/b.txt")), ("new a".into(), "b".into()));
+    assert!(!test.root.join("to/c.txt").exists());
+    assert!(test.screen().contains("Copied 2 items to to. Ctrl+Z undoes it."));
+    assert_eq!(test.app.panels[1].entries.len(), 2);
+    test.press(KeyCode::Char('z'), KeyModifiers::CONTROL);
+    assert!(!test.root.join("to/a.txt").exists());
+    test.keys(&[KeyCode::F(6)]);
+    assert!(test.root.join("to/c.txt").exists() && !test.root.join("from/c.txt").exists());
+}
+
+/// Scenario: A name is in use
+#[test]
+fn conflict() {
+    let mut test = Test::new();
+    fs::write(test.root.join("to/a.txt"), "old").unwrap();
+    test.on("a.txt");
+    test.keys(&[KeyCode::F(5)]);
+    assert_eq!(test.title(), "to already has a.txt");
+    let screen = test.screen();
+    for text in ["Already there", "New", "Keep both", "Replace, old to trash", "larger"] {
+        assert!(screen.contains(text), "{text}\n{screen}");
+    }
+    test.keys(&[KeyCode::Esc]);
+    assert_eq!(test.read("to/a.txt"), "old");
+    test.keys(&[KeyCode::F(5), KeyCode::Enter]);
+    assert_eq!(
+        (test.read("to/a.txt"), test.read("Trash/files/a.txt")),
+        ("new a".into(), "old".into())
+    );
+}
+
+/// Scenario: The answer for all conflicts
+#[test]
+fn conflict_for_all() {
+    let mut test = Test::new();
+    for name in ["a.txt", "b.txt"] {
+        fs::write(test.root.join("to").join(name), "old").unwrap();
+    }
+    test.on("a.txt");
+    test.keys(&[KeyCode::Insert, KeyCode::Insert, KeyCode::F(5)]);
+    // Up to the check box, then down to the first button, which skips.
+    let check = test.app.dialogs[0].fields.len() - 1;
+    test.app.dialogs[0].focus = check;
+    test.keys(&[KeyCode::Char(' '), KeyCode::Tab, KeyCode::Enter]);
+    assert!(test.app.dialogs.is_empty());
+    assert_eq!((test.read("to/a.txt"), test.read("to/b.txt")), ("old".into(), "old".into()));
+}
+
+/// Scenario: Delete permanently
+#[test]
+fn delete() {
+    let mut test = Test::new();
+    test.on("a.txt");
+    test.press(KeyCode::Delete, KeyModifiers::SHIFT);
+    assert_eq!(test.title(), "Delete a.txt permanently?");
+    // Enter alone must not delete.
+    test.keys(&[KeyCode::Enter]);
+    assert!(test.root.join("from/a.txt").exists());
+    test.press(KeyCode::F(8), KeyModifiers::SHIFT);
+    test.keys(&[KeyCode::Right, KeyCode::Right, KeyCode::Enter]);
+    assert!(!test.root.join("from/a.txt").exists());
+    assert!(!test.root.join("Trash/files/a.txt").exists());
+    test.on("b.txt");
+    test.keys(&[KeyCode::F(8)]);
+    assert!(test.root.join("Trash/files/b.txt").exists());
+}
+
+/// Scenario: Menus with letters
+#[test]
+fn menus() {
+    let mut test = Test::new();
+    test.keys(&[KeyCode::F(9)]);
+    let screen = test.screen();
+    for text in ["Left", "Actions", "Panels", "Connections", "Settings", "Right", "SSH link…"] {
+        assert!(screen.contains(text), "{text}\n{screen}");
+    }
+    test.type_text("ph");
+    assert!(test.app.options.hidden_files && test.app.menu.is_none());
+    assert!(Options::load(&test.root.join("config/settings.toml")).unwrap().hidden_files);
+    // The same letters as in the desktop app: R for the right panel, then H for the link.
+    test.keys(&[KeyCode::F(9)]);
+    test.type_text("rh");
+    assert_eq!((test.app.active, test.title()), (1, "SSH link"));
+    test.keys(&[KeyCode::Enter]);
+    assert!(test.app.dialogs[0].error.starts_with("Enter a host name"));
+}
+
+/// Scenario: Every entry works
+#[test]
+fn every_entry() {
+    for menu in 0..ferro_common::menu::MENUS.len() {
+        let count = Test::new().app.menu_rows(menu).len();
+        for row in 0..count {
+            let mut test = Test::new();
+            test.app.menu = Some(OpenMenu { menu, row, choosing: false });
+            test.screen();
+            // An unknown action would panic here.
+            test.app.choose_entry(row);
+            test.settle();
+            test.screen();
+        }
+    }
+}
+
+/// Scenario: About Ferro
+#[test]
+fn about() {
+    let mut test = Test::new();
+    test.keys(&[KeyCode::F(1)]);
+    assert!(test.screen().contains("About Ferro"));
+    test.keys(&[KeyCode::Esc, KeyCode::F(9)]);
+    test.type_text("sa");
+    assert_eq!(test.title(), ferro_common::about::title());
+    assert!(test.screen().contains("MIT licence. Copyright (c)"));
+    test.keys(&[KeyCode::Tab, KeyCode::Right, KeyCode::Enter]);
+    assert!(test.screen().contains("Permission is hereby granted"));
+    test.keys(&[KeyCode::Esc]);
+    assert!(test.app.dialogs.is_empty());
+}
+
+/// Scenario: Type a command
+#[test]
+fn command_line() {
+    let mut test = Test::new();
+    test.type_text("cd photos");
+    test.keys(&[KeyCode::Enter]);
+    assert_eq!(test.app.panels[0].place.path, test.root.join("from/photos"));
+    test.keys(&[KeyCode::Backspace]);
+    assert_eq!(test.app.panels[0].entry(test.app.panels[0].cursor).unwrap().shown, "photos");
+    test.type_text("cd nowhere");
+    test.keys(&[KeyCode::Enter]);
+    assert!(test.app.note().unwrap().starts_with("There is no folder"));
+    test.keys(&[KeyCode::Esc]);
+    test.type_text("wc ");
+    test.on("a.txt");
+    test.press(KeyCode::Enter, KeyModifiers::ALT);
+    test.keys(&[KeyCode::Enter]);
+    let expected = Outside::Run("wc a.txt".into(), test.root.join("from"));
+    assert_eq!(test.app.take_terminal_work(), Some(expected));
+    test.press(KeyCode::Char('p'), KeyModifiers::ALT);
+    assert_eq!(test.app.line.text(), "wc a.txt");
+}
+
+/// Scenario: Pasted text
+#[test]
+fn paste() {
+    let mut test = Test::new();
+    test.app.paste("rm -r x\nrm -r y\n");
+    test.settle();
+    assert_eq!(test.app.take_terminal_work(), None);
+    assert_eq!(test.app.line.text(), "rm -r x rm -r y ");
+}
+
+/// Scenario: Names with control characters
+#[test]
+fn control_characters() {
+    let mut test = Test::new();
+    let name = "evil\x1b[2J\n.txt";
+    fs::write(test.root.join("from").join(name), "x").unwrap();
+    test.press(KeyCode::Char('r'), KeyModifiers::CONTROL);
+    test.on(name);
+    assert!(test.screen().contains("evil?[2J?.txt"));
+    test.press(KeyCode::Delete, KeyModifiers::SHIFT);
+    let screen = test.screen();
+    assert!(screen.contains("Delete evil?[2J?.txt permanently?") && !screen.contains('\x1b'));
+}
+
+/// Scenario: Small terminal
+#[test]
+fn sizes() {
+    let mut test = Test::new();
+    fs::write(test.root.join("to/a.txt"), "old").unwrap();
+    test.on("a.txt");
+    for step in 0..4 {
+        match step {
+            1 => test.app.open_menu(),
+            2 => {
+                test.app.menu = None;
+                test.app.show_all_keys();
+            }
+            3 => {
+                test.app.dialogs.clear();
+                test.press(KeyCode::F(5), KeyModifiers::NONE);
+            }
+            _ => {}
+        }
+        for (width, height) in [(1, 1), (7, 3), (20, 8), (40, 12), (80, 24), (300, 90)] {
+            test.screen_of(width, height);
+        }
+    }
+    // In the usual size, every button of the longest question can be seen.
+    let screen = test.screen_of(80, 24).join("\n");
+    assert!(screen.contains("Skip") && screen.contains("Replace, old to trash"), "{screen}");
+}
+
+/// Scenario: Order of the screen
+#[test]
+fn order() {
+    let mut test = Test::new();
+    test.on("photos");
+    test.app.panels[0].toggle_pick(1);
+    let lines = test.screen_of(110, 32);
+    assert!(lines[0].contains("Left      Actions") && lines[0].ends_with(" F9 "), "{}", lines[0]);
+    assert!(lines[1].contains("/from ") && lines[1].contains("/to "));
+    let row = lines.iter().find(|line| line.contains("photos")).unwrap();
+    assert!(row.contains("●/photos") && row.contains("│  Folder│"), "{row}");
+    // The whole name of the item with the cursor, below the list.
+    assert!(lines[28].starts_with("│ a.txt "), "{}", lines[28]);
+    assert!(lines[29].contains("1 of 4 items selected"));
+    assert!(lines[30].contains(" $ "));
+    for key in [" 1 Help", " 5 Copy", " 6 Move", " 8 Trash", " 9 Menus", "10 Exit"] {
+        assert!(lines[31].contains(key), "{}", lines[31]);
+    }
+    // A small terminal still shows every menu and every key.
+    let lines = test.screen_of(80, 24);
+    assert!(lines[0].contains("Right") && lines[23].contains("10 Exit"));
+}
+
+/// Scenario: Close during a job
+#[test]
+fn close() {
+    let mut test = Test::new();
+    fs::write(test.root.join("to/a.txt"), "old").unwrap();
+    test.on("a.txt");
+    test.keys(&[KeyCode::F(5)]);
+    test.app.dialogs.clear();
+    test.app.request_exit();
+    assert_eq!(test.title(), "A job is still running");
+    test.keys(&[KeyCode::Right, KeyCode::Enter]);
+    test.settle();
+    assert!(test.app.is_done());
+    assert_eq!(test.read("to/a.txt"), "old");
+}
+
+/// Scenario: Changes of other programs
+#[test]
+fn watching() {
+    let mut test = Test::new();
+    test.on("b.txt");
+    // Coarse clocks could give both changes the same time.
+    std::thread::sleep(Duration::from_millis(20));
+    fs::write(test.root.join("from/aa.txt"), "x").unwrap();
+    test.app.panels[0].refresh_if_changed();
+    test.settle();
+    let panel = test.app.active_panel();
+    assert_eq!(panel.entries.len(), 5);
+    assert_eq!(panel.entry(panel.cursor).unwrap().shown, "b.txt");
+}
+
+/// Scenario: Use the mouse
+#[test]
+fn mouse() {
+    let mut test = Test::new();
+    test.screen();
+    let place = |test: &Test, wanted: Hit| {
+        let (area, _) = test.app.hits.iter().find(|(_, hit)| *hit == wanted).unwrap();
+        (area.x + 1, area.y)
+    };
+    let click = |test: &mut Test, (column, row)| {
+        let kind = MouseEventKind::Down(MouseButton::Left);
+        test.app.handle_mouse(MouseEvent { kind, column, row, modifiers: KeyModifiers::NONE });
+        test.settle();
+    };
+    let folder = place(&test, Hit::Row(0, 1));
+    click(&mut test, folder);
+    assert_eq!(test.app.panels[0].cursor, 1);
+    click(&mut test, folder);
+    assert_eq!(test.app.panels[0].place.path, test.root.join("from/photos"));
+    let menu = place(&test, Hit::Menu(1));
+    click(&mut test, menu);
+    assert_eq!(test.app.menu.as_ref().unwrap().menu, 1);
+    test.screen();
+    let history = place(&test, Hit::Entry(5));
+    click(&mut test, history);
+    assert_eq!(test.title(), "History");
+}
+
+#[test]
+fn mounted_disks() {
+    let text = "36 35 98:0 / / rw - ext4 /dev/sda1 rw\n\
+                40 35 98:0 / /media/anna/USB\\040stick rw - vfat /dev/sdb1 rw\n";
+    assert_eq!(parse_mounts(text), [PathBuf::from("/media/anna/USB stick")]);
+}

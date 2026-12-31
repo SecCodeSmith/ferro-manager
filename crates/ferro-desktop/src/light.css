@@ -1,0 +1,19 @@
+/* Colours by day: white tables like Total Commander. */
+@define-color chrome #e3e9ee;
+@define-color panel #ffffff;
+@define-color ink #14212e;
+@define-color soft #4d5e6b;
+@define-color line #b4c1cb;
+@define-color hot #0f766e;
+@define-color on_hot #ffffff;
+@define-color pick #cdeee9;
+@define-color pick_idle #e4eaef;
+@define-color folder #b7791f;
+@define-color bad #b3261e;
+@define-color heading #14507f;
+@define-color path #1b5a94;
+@define-color bar #0f766e;
+@define-color bar_hot #ffd97a;
+@define-color night #0c1a29;
+@define-color cursor #35c9b8;
+@define-color on_cursor #06211e;

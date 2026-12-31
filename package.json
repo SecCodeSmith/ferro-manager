@@ -1,0 +1,15 @@
+{
+  "name": "ferro-dev-tools",
+  "private": true,
+  "description": "Development tools only. Nothing here ships with Ferro.",
+  "license": "MIT",
+  "engines": {
+    "node": ">=22.20.0"
+  },
+  "scripts": {
+    "spec": "openspec validate --all --strict && openspec validate --archived"
+  },
+  "devDependencies": {
+    "@fission-ai/openspec": "2.5.0"
+  }
+}

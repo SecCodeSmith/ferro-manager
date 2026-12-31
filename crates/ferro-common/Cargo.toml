@@ -1,0 +1,20 @@
+[package]
+name = "ferro-common"
+description = "What the desktop app and the console app of Ferro share"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+ferro-core = { path = "../ferro-core" }
+ferro-remote = { path = "../ferro-remote" }
+jiff = { version = "1.1.1", default-features = false, features = ["std", "tz-system"] }
+rustix = { version = "1.1.7", features = ["fs", "process"] }
+serde = { version = "1.0.230", features = ["derive"] }
+shlex = "2.0.1"
+toml = "1.2.3"

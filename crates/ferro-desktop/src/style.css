@@ -1,0 +1,160 @@
+/* Between Total Commander and Midnight Commander: a green menu bar, two dense tables with lines
+   between the columns, a blue path above the panel in use, and a strong bar for the cursor. */
+
+window.ferro, window.ferro headerbar { background: @chrome; color: @ink; }
+window.ferro { font-size: 14px; }
+headerbar { border: none; box-shadow: none; min-height: 34px; }
+headerbar .title { font-weight: 700; }
+button {
+  background: none; background-image: none; border: none; box-shadow: none; text-shadow: none;
+  color: @ink; border-radius: 4px; min-height: 24px; padding: 2px 8px;
+}
+button:hover { background: alpha(@ink, 0.09); }
+button:active { background: alpha(@ink, 0.16); }
+button:focus-visible, checkbutton:focus-visible {
+  outline: 2px solid @hot; outline-offset: 1px;
+}
+.quiet { color: @soft; }
+.figure { font-feature-settings: "tnum"; }
+
+/* Panels */
+paned { padding: 6px 6px 0; }
+paned > separator { background: none; min-width: 6px; min-height: 6px; border: none; }
+.panel { background: @panel; border: 1px solid @line; border-radius: 4px; }
+.drives { background: @chrome; padding: 3px 9px 3px 3px; border-radius: 3px 3px 0 0; color: @soft; font-size: 13px; font-feature-settings: "tnum"; }
+.drives button { min-height: 22px; padding: 1px 8px; border: 1px solid transparent; }
+.drives button.here { background: @panel; border-color: @line; font-weight: 700; }
+.drives menubutton > button { min-width: 20px; padding: 1px 4px; }
+.head { background: @pick_idle; padding: 2px 6px; color: @soft; }
+.head button { color: inherit; padding: 1px 6px; }
+.head button.here { font-weight: 700; color: @ink; }
+.head .arrow { opacity: 0.6; }
+.head entry {
+  min-height: 24px; background: @panel; color: @ink; border: none; border-radius: 3px;
+  box-shadow: none; outline: none;
+}
+.panel.active { border-color: @path; }
+.panel.active .head { background: @path; color: alpha(white, 0.85); }
+.panel.active .head button.here { color: white; }
+.panel.active .head button:hover { background: alpha(white, 0.18); }
+.foot { padding: 4px 11px; color: @soft; font-size: 13px; font-feature-settings: "tnum"; border-top: 1px solid @line; }
+.panel.active .foot label:first-child { color: @ink; }
+.message { color: @soft; padding: 32px; }
+
+columnview, columnview listview { background: none; color: @ink; }
+columnview header { background: @chrome; border-bottom: 1px solid @line; }
+columnview header button {
+  background: none; border: none; border-radius: 0; box-shadow: none; color: @heading;
+  font-size: 12px; font-weight: 700; padding: 3px 10px; min-height: 18px;
+}
+columnview header button:hover { color: @ink; }
+columnview row { padding: 0; border: none; outline: none; background: none; }
+columnview row cell { padding: 2px 10px; border: none; }
+columnview.column-separators > listview > row > cell { border-right: 1px solid alpha(@line, 0.7); }
+columnview row .figure { color: @soft; font-size: 13px; }
+columnview row image { color: @soft; }
+columnview row .folder image { color: @folder; }
+columnview row .folder label:not(.quiet) { font-weight: 600; }
+columnview row:hover { background: alpha(@ink, 0.045); }
+columnview row:selected { background: @pick_idle; color: @ink; }
+.panel.active columnview row:selected { background: @pick; }
+.panel.active columnview row:selected .figure,
+.panel.active columnview row:selected image { color: @ink; }
+columnview row:focus-visible { box-shadow: inset 0 0 0 1px alpha(@ink, 0.35); }
+.panel.active columnview row:focus-visible { box-shadow: inset 0 0 0 1px @hot; }
+.panel.active columnview row:selected:focus { background: @cursor; color: @on_cursor; box-shadow: none; }
+.panel.active columnview row:selected:focus .figure,
+.panel.active columnview row:selected:focus .quiet,
+.panel.active columnview row:selected:focus image { color: @on_cursor; }
+rubberband { background: alpha(@hot, 0.15); border: 1px solid @hot; }
+
+/* Jobs, note and commands */
+.jobs { margin: 6px 6px 0; background: @panel; border: 1px solid @line; border-radius: 4px; }
+.job { padding: 7px 6px 8px 12px; }
+.job-title { font-weight: 600; }
+progressbar trough { min-height: 6px; border: none; border-radius: 3px; background: @pick_idle; }
+progressbar progress { min-height: 6px; border: none; border-radius: 3px; background: @hot; }
+.note { min-height: 28px; margin: 6px 6px 0; padding: 2px 5px 2px 12px; background: @ink; color: @panel; border-radius: 4px; }
+.note button { color: @panel; font-weight: 700; }
+.note button:hover { background: alpha(@panel, 0.16); }
+.commands { padding: 6px; }
+.commands button { min-height: 24px; padding: 1px 6px; background: @bar; color: white; border-radius: 3px; }
+.commands button:hover { background: shade(@bar, 1.18); }
+.commands .key { color: @bar_hot; font-size: 12px; font-weight: 700; }
+
+/* Sheets */
+.shade { background: alpha(#0b1012, 0.5); }
+.sheet {
+  background: @panel; color: @ink; border-radius: 8px; padding: 22px; min-width: 400px;
+  margin: 24px; box-shadow: 0 14px 44px alpha(black, 0.32);
+}
+.sheet .title { font-size: 19px; font-weight: 700; }
+.sheet .text { margin-top: 8px; color: @soft; }
+.sheet .buttons { margin-top: 22px; }
+.sheet button { padding: 5px 14px; background: @pick_idle; }
+.sheet button:hover { background: @line; }
+.sheet button.main { background: @hot; color: @on_hot; font-weight: 600; }
+.sheet button.main:hover { background: shade(@hot, 0.9); }
+.sheet button.danger { background: #b00020; color: white; font-weight: 600; }
+.sheet button.danger:hover { background: #8f001a; }
+.sheet .all { margin-top: 14px; color: @ink; }
+.sheet .card { margin-top: 18px; padding: 13px 15px; border-radius: 9px; background: @pick_idle; }
+.sheet .card .role { font-weight: 700; margin-bottom: 3px; }
+.sheet .card .fact { font-feature-settings: "tnum"; }
+.sheet .card .quiet { font-size: 13px; margin-top: 3px; }
+.sheet .facts { margin-top: 16px; background: none; border: none; }
+.sheet .fact-row { padding: 9px 2px; border-top: 1px solid alpha(@line, 0.7); }
+.sheet .fact-row .quiet { font-size: 13px; }
+popover.places contents, popover.menu contents { background: @panel; color: @ink; padding: 4px; border: 1px solid @line; border-radius: 4px; }
+
+/* Menu, lists and forms */
+.menu-row { background: @bar; color: white; padding: 0 0 0 6px; }
+.menu-row > .key { background: @night; color: white; font-size: 12px; font-weight: 700; padding: 0 12px; }
+.menu-button > button { padding: 1px 14px; min-height: 27px; border-radius: 0; color: white; font-weight: 600; }
+.menu-button > button:hover { background: alpha(white, 0.14); }
+.menu-row.open .letter { color: @bar_hot; font-weight: 700; text-decoration: underline; }
+.sheet .key-name { font-weight: 600; }
+.menu-button > button:checked { background: @night; color: white; }
+popover.menu modelbutton accelerator { color: inherit; opacity: 0.65; margin-left: 28px; font-size: 12px; }
+popover.menu modelbutton { padding: 4px 12px; border-radius: 3px; min-width: 210px; outline: none; }
+popover.menu modelbutton:hover { background: alpha(@ink, 0.07); }
+popover.menu modelbutton:focus, popover.menu modelbutton:selected { background: @hot; color: @on_hot; }
+popover.menu separator { background: @line; margin: 4px 0; min-height: 1px; }
+.sheet .error { color: @bad; font-weight: 600; }
+.sheet list { background: none; color: @ink; margin-top: 16px; }
+.sheet list row { padding: 9px 12px; border-radius: 8px; outline: none; }
+.sheet list row:hover { background: alpha(@ink, 0.045); }
+.sheet list row:selected { background: @pick; color: @ink; }
+.sheet list row:focus-visible { box-shadow: inset 0 0 0 1px @hot; }
+.sheet list .name { font-weight: 600; }
+.sheet list .quiet { font-size: 13px; }
+.sheet list .open { color: @hot; font-weight: 600; font-size: 13px; }
+.sheet .page { margin-top: 16px; border: 1px solid @line; border-radius: 4px; }
+.sheet .page textview, .sheet .page text { background: none; color: @ink; }
+.sheet .page textview { padding: 10px 12px; }
+.sheet .form { margin-top: 18px; }
+.sheet .form > label { color: @soft; }
+.sheet entry, .sheet passwordentry {
+  background: @panel; color: @ink; border: 1px solid @line; border-radius: 6px; min-height: 32px;
+  box-shadow: none; padding: 0 9px;
+}
+.sheet entry:focus-within, .sheet passwordentry:focus-within {
+  outline: 2px solid @hot; outline-offset: -1px; border-color: @hot;
+}
+.sheet dropdown > button { background: @panel; border: 1px solid @line; min-height: 28px; }
+.sheet dropdown popover contents { background: @panel; color: @ink; }
+.sheet .code { font-family: monospace; font-size: 13px; }
+.sheet .actions { margin-top: 12px; }
+.sheet .checks { margin-top: 16px; }
+.sheet .checks checkbutton { padding: 3px 0; }
+check:checked { background: @hot; border-color: @hot; color: @on_hot; }
+.command-line { margin: 6px 6px 0; padding: 0 6px 0 11px; background: @panel; border: 1px solid @line; border-radius: 4px; }
+.command-line .prompt { color: @hot; font-weight: 700; font-family: monospace; font-size: 13px; }
+.command-line entry {
+  background: none; color: @ink; border: none; box-shadow: none; outline: none; min-height: 25px;
+  font-family: monospace; font-size: 13px; padding: 0;
+}
+.command-line:focus-within { border-color: @hot; }
+.output { margin: 6px 6px 0; background: @panel; border: 1px solid @line; border-radius: 4px; }
+.output textview, .output textview text { background: none; color: @ink; font-size: 13px; }
+.output textview { padding: 8px 14px; }

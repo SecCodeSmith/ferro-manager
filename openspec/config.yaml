@@ -1,0 +1,23 @@
+schema: spec-driven
+
+context: |
+  Ferro is a light two-panel file manager for Linux, written in Rust, MIT licence.
+  Linux comes first. Windows gets its own change after Linux 1.0 and never delays Linux.
+  The app has no AI features. Do not propose any.
+  Keep it light: no background service, no async runtime in ferro-core, few dependencies.
+  Dependencies must be compatible with MIT. Never copy code from GPL projects.
+
+rules:
+  proposal:
+    - Always state what is out of scope.
+    - Start with a status line. Code starts only after the owner accepts the change.
+  specs:
+    - Each requirement uses SHALL or MUST and describes one behaviour.
+    - Changes that write, move or delete files include scenarios for cancel, crash, full disk and missing permission.
+    - Changes that handle passwords or keys state how they are protected on disk and in RAM.
+  design:
+    - List each new dependency with its purpose.
+    - Write undecided points as open questions with a recommendation.
+  tasks:
+    - The test for a scenario comes before the code.
+    - Each task states the check that proves it is done.

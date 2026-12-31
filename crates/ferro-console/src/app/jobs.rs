@@ -1,0 +1,379 @@
+//! File jobs: starting, following, undoing and recovering them.
+
+use std::path::PathBuf;
+use std::time::Instant;
+
+use ferro_common::ask::{self, Look, Reply};
+use ferro_common::format;
+use ferro_common::work::{About, Meter, RunningJob, ServerCopy};
+use ferro_core::{
+    Error, Event, Interrupted, Job, JobKind, Options as JobOptions, Outcome, Phase, Plan, Question,
+    Report, Request,
+};
+
+use super::{App, Running};
+use crate::dialog::Dialog;
+use crate::panel::Panel;
+
+fn names(paths: &[PathBuf]) -> String {
+    format::names(paths.iter().map(PathBuf::as_path))
+}
+
+impl App {
+    pub(super) fn request_transfer(&mut self, moving: bool) {
+        let sources = self.active_panel().selected();
+        if sources.is_empty() {
+            return;
+        }
+        if moving && self.panels.iter().any(|panel| !panel.place.is_local()) {
+            return self.show_note(ask::NO_MOVE_ON_SERVER);
+        }
+        let (ask, word) = match moving {
+            true => (self.options.confirm_move, "Move"),
+            false => (self.options.confirm_copy, "Copy"),
+        };
+        let target = ask::target_name(&self.other_panel().place);
+        let title = format!("{word} {} to {target}?", names(&sources));
+        self.confirm_then(ask, &title, word, move |app| {
+            app.start_transfer(moving, sources.clone())
+        });
+    }
+
+    fn start_transfer(&mut self, moving: bool, sources: Vec<PathBuf>) {
+        let (from, to) = (self.active_panel().place.clone(), self.other_panel().place.clone());
+        if from.is_local() && to.is_local() {
+            let request = match moving {
+                true => Request::Move { sources: sources.clone(), target: to.path },
+                false => Request::Copy { sources: sources.clone(), target: to.path },
+            };
+            return self.plan_job(request, sources);
+        }
+        let about = About {
+            kind: JobKind::Copy,
+            what: names(&sources),
+            sources: sources.clone(),
+            target: Some(PathBuf::from(ask::target_name(&to))),
+        };
+        match ServerCopy::start(from, sources, to, self.options.conflict_answer()) {
+            Ok(copy) => {
+                self.active_panel().picked.clear();
+                self.add_running_job(Box::new(copy), about);
+            }
+            Err(e) => self.show_error("Nothing was copied", &e),
+        }
+    }
+
+    pub(super) fn request_trash(&mut self) {
+        if !self.active_panel().place.is_local() {
+            return self.show_note(ask::NOT_ON_SERVER);
+        }
+        let paths = self.active_panel().selected();
+        if !paths.is_empty() {
+            let title = format!("Move {} to trash?", names(&paths));
+            let ask = self.options.confirm_trash;
+            self.confirm_then(ask, &title, "Move to trash", move |app| {
+                app.plan_job(Request::Trash(paths.clone()), paths.clone());
+            });
+        }
+    }
+
+    pub(super) fn request_delete(&mut self) {
+        if !self.active_panel().place.is_local() {
+            return self.show_note(ask::NOT_ON_SERVER);
+        }
+        let paths = self.active_panel().selected();
+        if !paths.is_empty() {
+            self.plan_job(Request::Delete(paths.clone()), paths);
+        }
+    }
+
+    pub(super) fn plan_job(&mut self, request: Request, sources: Vec<PathBuf>) {
+        let engine = self.engine.clone();
+        let target = match &request {
+            Request::Copy { target, .. } | Request::Move { target, .. } => Some(target.clone()),
+            _ => None,
+        };
+        self.run_in_background(
+            move || engine.plan(request),
+            move |app, plan| {
+                let plan = match plan {
+                    Ok(plan) => plan,
+                    Err(e) => return app.show_error("Nothing was changed", &e),
+                };
+                let about = About { kind: plan.kind(), what: names(&sources), sources, target };
+                if plan.kind() == JobKind::Delete {
+                    app.confirm_delete(plan, about, None);
+                } else if plan.lacks_space() || !plan.problems.is_empty() {
+                    app.confirm_problems(plan, about);
+                } else {
+                    let options = app.options.job_options();
+                    app.start_planned_job(plan, about, options);
+                }
+            },
+        );
+    }
+
+    fn confirm_delete(&mut self, plan: Plan, about: About, before: Option<usize>) {
+        let (count, sources) = (plan.item_count(), about.sources.clone());
+        let title = format!("Delete {} permanently?", about.what);
+        let mut dialog = Dialog::new(&title, &ask::describe_delete(sources.len(), count, before));
+        if sources.len() > 1 {
+            dialog = dialog.facts(sources.iter().map(|path| {
+                (format::name(path), if path.is_dir() { "Folder".into() } else { String::new() })
+            }));
+        }
+        let word = format!("Delete {}", format::items(count));
+        let dialog = dialog
+            .close("Cancel", Look::Plain)
+            .button("Move to trash", Look::Plain, move |app, _| {
+                app.plan_job(Request::Trash(sources.clone()), sources.clone());
+            })
+            .button(&word, Look::Danger, move |app, _| {
+                let options = JobOptions { confirmed_items: Some(count), ..JobOptions::default() };
+                app.start_planned_job(plan.clone(), about.clone(), options);
+            });
+        self.show_dialog(dialog.start_safe());
+    }
+
+    fn confirm_problems(&mut self, plan: Plan, about: About) {
+        let (title, text) = ask::describe_problems(&plan);
+        let dialog = Dialog::new(&title, &text)
+            .facts(ask::problem_rows(&plan))
+            .close("Cancel", Look::Plain)
+            .button("Start anyway", Look::Main, move |app, _| {
+                let options = app.options.job_options();
+                app.start_planned_job(plan.clone(), about.clone(), options);
+            });
+        self.show_dialog(dialog.start_main());
+    }
+
+    fn start_planned_job(&mut self, plan: Plan, about: About, options: JobOptions) {
+        let engine = self.engine.clone();
+        // The job has its own list of items now.
+        self.active_panel().picked.clear();
+        self.start_job(about, move || engine.start(plan, options));
+    }
+
+    fn start_job(
+        &mut self,
+        about: About,
+        start: impl FnOnce() -> Result<Job, Error> + Send + 'static,
+    ) {
+        self.run_in_background(start, move |app, job| match job {
+            Ok(job) => app.add_running_job(Box::new(job), about),
+            Err(e) => app.show_error("The job did not start", &e),
+        });
+    }
+
+    // ----- Running jobs -----
+
+    fn add_running_job(&mut self, job: Box<dyn RunningJob>, about: About) {
+        self.note = None;
+        if self.closing {
+            // The person decided to close while the job was being prepared.
+            job.cancel();
+        }
+        self.jobs.push(Running { job, about, meter: Meter::default(), started: Instant::now() });
+    }
+
+    pub(super) fn handle_job_events(&mut self) {
+        let mut index = 0;
+        while index < self.jobs.len() {
+            match self.jobs[index].job.try_event() {
+                Some(Event::Question(question)) => self.show_question(index, &question),
+                Some(Event::Ended) => {
+                    let running = self.jobs.remove(index);
+                    self.handle_job_end(&running);
+                }
+                None => index += 1,
+            }
+        }
+    }
+
+    fn show_question(&mut self, index: usize, question: &Question) {
+        let running = &self.jobs[index];
+        let ask = ask::describe_question(&*running.job, question);
+        let number = running.started;
+        let mut dialog = Dialog::new(&ask.title, &ask.text);
+        let all = ask.sides.len().min(1);
+        dialog = dialog.facts(
+            ask.sides
+                .into_iter()
+                .map(|[role, size, time, place]| (role, format!("{size}  ·  {time}  ·  {place}"))),
+        );
+        if let Some(name) = ask.all {
+            dialog = dialog.check(name, false);
+        }
+        for (name, look, reply) in ask.buttons {
+            dialog = dialog.button(name, look, move |app, dialog| {
+                let job = app.jobs.iter().find(|running| running.started == number);
+                match (job, reply) {
+                    (Some(running), Reply::Answer(answer)) => {
+                        running.job.answer(answer, dialog.is_on(all));
+                    }
+                    (Some(running), Reply::CancelJob) => running.job.cancel(),
+                    (None, _) => {}
+                }
+            });
+        }
+        if self.closing {
+            return self.jobs[index].job.cancel();
+        }
+        self.queue_dialog(dialog.start_main());
+    }
+
+    fn handle_job_end(&mut self, running: &Running) {
+        self.panels.iter_mut().for_each(Panel::refresh);
+        let (about, id) = (&running.about, running.job.undo_id());
+        let Some(report) = running.job.report().filter(|_| !self.closing) else { return };
+        if let Outcome::Stopped(error) = &report.outcome {
+            if let Error::ConfirmationOutdated { confirmed, .. } = error {
+                return self.confirm_changed_delete(about.clone(), *confirmed);
+            }
+            self.show_error("The job stopped", error);
+            return self.recover_jobs();
+        }
+        let undo = id.is_some() && about.kind.can_undo() && report.done() > 0;
+        let text =
+            format::describe_ended_job(about.kind, &about.what, about.target.as_deref(), &report);
+        self.show_note(&if undo { format!("{text} Ctrl+Z undoes it.") } else { text });
+        if report.failed() > 0 {
+            self.show_failures(&report);
+        }
+    }
+
+    fn show_failures(&mut self, report: &Report) {
+        let (title, text) = ask::describe_failures(report.failed());
+        let dialog = Dialog::new(&title, text).facts(ask::failure_rows(report));
+        self.queue_dialog(dialog.close("Close", Look::Main).start_main());
+    }
+
+    fn confirm_changed_delete(&mut self, about: About, before: usize) {
+        let (engine, paths) = (self.engine.clone(), about.sources.clone());
+        self.run_in_background(
+            move || engine.plan(Request::Delete(paths)),
+            move |app, plan| match plan {
+                Ok(plan) => app.confirm_delete(plan, about, Some(before)),
+                Err(e) => app.show_error("Nothing was deleted", &e),
+            },
+        );
+    }
+
+    pub(super) fn show_jobs(&mut self) {
+        let row = |running: &Running| {
+            let about = &running.about;
+            let title =
+                format::describe_running_job(about.kind, &about.what, about.target.as_deref());
+            let mut meter = running.meter;
+            (title, meter.measure(&running.job.progress()).1)
+        };
+        let rows: Vec<_> = self.jobs.iter().map(row).collect();
+        let numbers: Vec<Instant> = self.jobs.iter().map(|running| running.started).collect();
+        let text = if rows.is_empty() { "Nothing is running." } else { "" };
+        let mut dialog = Dialog::new("Running jobs", text).list(rows, 0);
+        dialog = dialog.close("Close", Look::Plain);
+        if !numbers.is_empty() {
+            let paused = self.jobs.iter().any(|r| r.job.progress().phase == Phase::Paused);
+            let word = if paused { "Pause or continue" } else { "Pause" };
+            for (word, look, cancel) in
+                [("Cancel job", Look::Plain, true), (word, Look::Main, false)]
+            {
+                let numbers = numbers.clone();
+                dialog = dialog.button(word, look, move |app, dialog| {
+                    let number = numbers[dialog.chosen(0)];
+                    match app.jobs.iter().find(|running| running.started == number) {
+                        Some(running) if cancel => running.job.cancel(),
+                        Some(running) => running.job.toggle_pause(),
+                        None => app.show_note("The job has ended."),
+                    }
+                });
+            }
+        }
+        self.show_dialog(dialog.start());
+    }
+
+    // ----- Undo, history and recovery -----
+
+    pub(super) fn undo_last_job(&mut self) {
+        let engine = self.engine.clone();
+        self.run_in_background(
+            move || engine.history(100),
+            |app, jobs| match jobs {
+                Ok(jobs) => match jobs.iter().find(|job| job.can_undo) {
+                    Some(job) => app.undo_job(job.id),
+                    None => app.show_note("There is nothing to undo."),
+                },
+                Err(e) => app.show_error("The history cannot be read", &e),
+            },
+        );
+    }
+
+    fn undo_job(&mut self, id: i64) {
+        let engine = self.engine.clone();
+        let about = About::earlier_job(JobKind::Undo, String::new());
+        self.start_job(about, move || engine.undo(id));
+    }
+
+    pub(super) fn show_history(&mut self) {
+        let engine = self.engine.clone();
+        self.run_in_background(
+            move || engine.history(100),
+            |app, jobs| {
+                let jobs = match jobs {
+                    Ok(jobs) => jobs,
+                    Err(e) => return app.show_error("The history cannot be read", &e),
+                };
+                let undo: Vec<_> = jobs.iter().map(|job| job.can_undo.then_some(job.id)).collect();
+                let any = undo.iter().any(Option::is_some);
+                let mut dialog = Dialog::new("History", ask::history_text(jobs.is_empty()))
+                    .list(jobs.iter().map(ask::describe_job).collect(), 0)
+                    .close("Close", Look::Plain);
+                if any {
+                    dialog = dialog.button("Undo", Look::Main, move |app, dialog| {
+                        match undo[dialog.chosen(0)] {
+                            Some(id) => app.undo_job(id),
+                            None => app.show_form_again(dialog, "This job cannot be undone."),
+                        }
+                    });
+                }
+                app.show_dialog(dialog.start());
+            },
+        );
+    }
+
+    pub(super) fn recover_jobs(&mut self) {
+        let engine = self.engine.clone();
+        self.run_in_background(
+            move || engine.recover(),
+            |app, jobs| match jobs {
+                Ok(jobs) => jobs.iter().for_each(|job| app.offer_to_continue(job)),
+                Err(e) => app.show_error("Interrupted jobs cannot be checked", &e),
+            },
+        );
+    }
+
+    fn offer_to_continue(&mut self, job: &Interrupted) {
+        let (title, text) = ask::describe_interrupted(job);
+        let (id, kind) = (job.id, job.kind);
+        let what = format::items(job.finished + job.remaining);
+        // Escape must decide nothing, so the offer comes again at the next start.
+        let dialog = Dialog::new(&title, &text)
+            .close("Decide later", Look::Plain)
+            .button("Leave as it is", Look::Plain, move |app, _| {
+                let engine = app.engine.clone();
+                app.run_in_background(
+                    move || engine.dismiss(id),
+                    |app, done| match done {
+                        Ok(()) => app.show_note("Everything stays as it is."),
+                        Err(e) => app.show_error("The job cannot be closed", &e),
+                    },
+                );
+            })
+            .button("Continue", Look::Main, move |app, _| {
+                let (engine, options) = (app.engine.clone(), app.options.job_options());
+                let about = About::earlier_job(kind, what.clone());
+                app.start_job(about, move || engine.resume(id, options));
+            });
+        self.queue_dialog(dialog.start_main());
+    }
+}

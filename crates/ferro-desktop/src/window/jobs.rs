@@ -1,0 +1,321 @@
+//! Starting, confirming and undoing jobs.
+
+use super::*;
+
+impl App {
+    // ----- Jobs -----
+
+    pub(super) fn request_transfer(self: &Rc<Self>, moving: bool) {
+        let sources = self.active_panel().selected();
+        if sources.is_empty() {
+            return;
+        }
+        let on_server =
+            [self.active_panel(), self.other_panel()].iter().any(|p| !p.place().is_local());
+        if moving && on_server {
+            return self.show_note(ask::NO_MOVE_ON_SERVER, None);
+        }
+        let ask = match moving {
+            true => self.options.borrow().confirm_move,
+            false => self.options.borrow().confirm_copy,
+        };
+        let word = if moving { "Move" } else { "Copy" };
+        let what = format::names(sources.iter().map(PathBuf::as_path));
+        let title = format!("{word} {what} to {}?", self.target_name());
+        self.confirm_then(ask, &title, word, move |app| {
+            app.start_transfer(moving, sources.clone())
+        });
+    }
+
+    pub(super) fn target_name(&self) -> String {
+        ask::target_name(&self.other_panel().place())
+    }
+
+    pub(super) fn start_transfer(self: &Rc<Self>, moving: bool, sources: Vec<PathBuf>) {
+        let target = self.other_panel().path();
+        let (from, to) = (self.active_panel().place(), self.other_panel().place());
+        if !from.is_local() || !to.is_local() {
+            let what = format::names(sources.iter().map(PathBuf::as_path));
+            let target = PathBuf::from(self.target_name());
+            let about =
+                About { kind: JobKind::Copy, what, sources: sources.clone(), target: Some(target) };
+            return match ServerCopy::start(
+                from,
+                sources,
+                to,
+                self.options.borrow().conflict_answer(),
+            ) {
+                Ok(copy) => {
+                    self.note.hide();
+                    self.jobs.add_job(Box::new(copy), about);
+                }
+                Err(e) => self.show_error("Nothing was copied", &e),
+            };
+        }
+        let request = if moving {
+            Request::Move { sources: sources.clone(), target }
+        } else {
+            Request::Copy { sources: sources.clone(), target }
+        };
+        self.plan_job(request, sources);
+    }
+
+    pub(super) fn request_trash(self: &Rc<Self>) {
+        if !self.active_panel().place().is_local() {
+            return self.show_note(ask::NOT_ON_SERVER, None);
+        }
+        let paths = self.active_panel().selected();
+        if !paths.is_empty() {
+            let what = format::names(paths.iter().map(PathBuf::as_path));
+            let (title, ask) =
+                (format!("Move {what} to trash?"), self.options.borrow().confirm_trash);
+            self.confirm_then(ask, &title, "Move to trash", move |app| {
+                app.plan_job(Request::Trash(paths.clone()), paths.clone());
+            });
+        }
+    }
+
+    pub(super) fn request_delete(self: &Rc<Self>) {
+        if !self.active_panel().place().is_local() {
+            return self.show_note(ask::NOT_ON_SERVER, None);
+        }
+        let paths = self.active_panel().selected();
+        if !paths.is_empty() {
+            self.plan_job(Request::Delete(paths.clone()), paths);
+        }
+    }
+
+    pub(super) fn plan_job(self: &Rc<Self>, request: Request, sources: Vec<PathBuf>) {
+        let (app, engine) = (Rc::clone(self), self.engine.clone());
+        let target = match &request {
+            Request::Copy { target, .. } | Request::Move { target, .. } => Some(target.clone()),
+            _ => None,
+        };
+        glib::spawn_future_local(async move {
+            let plan = match run_in_background(move || engine.plan(request)).await {
+                Ok(plan) => plan,
+                Err(e) => return app.show_error("Nothing was changed", &e),
+            };
+            let what = format::names(sources.iter().map(PathBuf::as_path));
+            let about = About { kind: plan.kind(), what, sources, target };
+            if plan.kind() == JobKind::Delete {
+                app.confirm_delete(plan, about, None);
+            } else if plan.lacks_space() || !plan.problems.is_empty() {
+                app.confirm_problems(plan, about);
+            } else {
+                let options = app.options.borrow().job_options();
+                app.start_planned_job(plan, about, options);
+            }
+        });
+    }
+
+    pub(super) fn confirm_delete(self: &Rc<Self>, plan: Plan, about: About, before: Option<usize>) {
+        let (count, sources) = (plan.item_count(), about.sources.clone());
+        let title = format!("Delete {} permanently?", about.what);
+        let text = ask::describe_delete(sources.len(), count, before);
+        let mut sheet = Sheet::new(&title, &text);
+        if sources.len() > 1 {
+            sheet.add(&build_fact_list(sources.iter().map(|path| {
+                (format::name(path), if path.is_dir() { "Folder".into() } else { String::new() })
+            })));
+        }
+        sheet.button(&self.sheets, "Cancel", Look::Plain, || {});
+        let to_trash = sources.clone();
+        let trash = weak_call(self, move |app| {
+            app.plan_job(Request::Trash(to_trash.clone()), to_trash.clone());
+        });
+        sheet.button(&self.sheets, "Move to trash", Look::Plain, trash);
+        let delete = weak_call(self, move |app| {
+            let options = JobOptions { confirmed_items: Some(count), ..JobOptions::default() };
+            app.start_planned_job(plan.clone(), about.clone(), options);
+        });
+        let word = format!("Delete {}", format::items(count));
+        sheet.button(&self.sheets, &word, Look::Danger, delete);
+        self.sheets.show(sheet);
+    }
+
+    pub(super) fn confirm_problems(self: &Rc<Self>, plan: Plan, about: About) {
+        let (title, text) = ask::describe_problems(&plan);
+        let mut sheet = Sheet::new(&title, &text);
+        if !plan.problems.is_empty() {
+            sheet.add(&build_fact_list(ask::problem_rows(&plan)));
+        }
+        sheet.button(&self.sheets, "Cancel", Look::Plain, || {});
+        let start = weak_call(self, move |app| {
+            let options = app.options.borrow().job_options();
+            app.start_planned_job(plan.clone(), about.clone(), options);
+        });
+        sheet.button(&self.sheets, "Start anyway", Look::Main, start);
+        self.sheets.show(sheet);
+    }
+
+    pub(super) fn start_planned_job(
+        self: &Rc<Self>,
+        plan: Plan,
+        about: About,
+        options: JobOptions,
+    ) {
+        let engine = self.engine.clone();
+        self.start_job(about, move || engine.start(plan, options));
+    }
+
+    pub(super) fn start_job(
+        self: &Rc<Self>,
+        about: About,
+        start: impl FnOnce() -> Result<Job, Error> + Send + 'static,
+    ) {
+        let app = Rc::clone(self);
+        glib::spawn_future_local(async move {
+            match run_in_background(start).await {
+                Ok(job) => {
+                    app.note.hide();
+                    app.jobs.add_job(Box::new(job), about);
+                }
+                Err(e) => app.show_error("The job did not start", &e),
+            }
+        });
+    }
+
+    pub(super) fn handle_job_end(self: &Rc<Self>, about: &About, report: &Report, id: Option<i64>) {
+        for panel in &self.panels {
+            panel.refresh();
+        }
+        if self.closing.get() {
+            return;
+        }
+        if let Outcome::Stopped(error) = &report.outcome {
+            if let Error::ConfirmationOutdated { confirmed, .. } = error {
+                self.confirm_changed_delete(about.clone(), *confirmed);
+                return;
+            }
+            self.show_error("The job stopped", error);
+            self.recover_jobs();
+            return;
+        }
+        let undo = id.filter(|_| about.kind.can_undo() && report.done() > 0);
+        self.show_note(
+            &format::describe_ended_job(about.kind, &about.what, about.target.as_deref(), report),
+            undo,
+        );
+    }
+
+    pub(super) fn confirm_changed_delete(self: &Rc<Self>, about: About, before: usize) {
+        let (app, engine, paths) = (Rc::clone(self), self.engine.clone(), about.sources.clone());
+        glib::spawn_future_local(async move {
+            match run_in_background(move || engine.plan(Request::Delete(paths))).await {
+                Ok(plan) => app.confirm_delete(plan, about, Some(before)),
+                Err(e) => app.show_error("Nothing was deleted", &e),
+            }
+        });
+    }
+
+    // ----- Undo and history -----
+
+    pub(super) fn undo_last_job(self: &Rc<Self>) {
+        let (app, engine) = (Rc::clone(self), self.engine.clone());
+        glib::spawn_future_local(async move {
+            match run_in_background(move || engine.history(100)).await {
+                Ok(jobs) => match jobs.iter().find(|job| job.can_undo) {
+                    Some(job) => app.undo_job(job.id),
+                    None => app.show_note("There is nothing to undo.", None),
+                },
+                Err(e) => app.show_error("The history cannot be read", &e),
+            }
+        });
+    }
+
+    pub(super) fn undo_job(self: &Rc<Self>, id: i64) {
+        let engine = self.engine.clone();
+        let about = About::earlier_job(JobKind::Undo, String::new());
+        self.start_job(about, move || engine.undo(id));
+    }
+
+    pub(super) fn show_history(self: &Rc<Self>) {
+        let (app, engine) = (Rc::clone(self), self.engine.clone());
+        glib::spawn_future_local(async move {
+            let jobs = match run_in_background(move || engine.history(100)).await {
+                Ok(jobs) => jobs,
+                Err(e) => return app.show_error("The history cannot be read", &e),
+            };
+            let text = ask::history_text(jobs.is_empty());
+            let mut sheet = Sheet::new("History", text);
+            let list = gtk::Box::new(gtk::Orientation::Vertical, 0);
+            for job in jobs {
+                let (title, remark) = ask::describe_job(&job);
+                let words = gtk::Box::new(gtk::Orientation::Vertical, 2);
+                words.set_hexpand(true);
+                let title = gtk::Label::builder().label(&title).xalign(0.0).max_width_chars(44);
+                words.append(&title.ellipsize(gtk::pango::EllipsizeMode::Middle).build());
+                let remark = gtk::Label::builder().label(&remark).xalign(0.0);
+                words.append(&remark.css_classes(["quiet"]).build());
+                let row = gtk::Box::new(gtk::Orientation::Horizontal, 24);
+                row.add_css_class("fact-row");
+                // So the arrow keys and Tab can scroll the list.
+                row.set_focusable(true);
+                row.append(&words);
+                if job.can_undo {
+                    let button = gtk::Button::builder().label("Undo").valign(gtk::Align::Center);
+                    let button = button.build();
+                    let undo = weak_call(&app, move |app| {
+                        app.sheets.close();
+                        app.undo_job(job.id);
+                    });
+                    button.connect_clicked(move |_| undo());
+                    row.append(&button);
+                }
+                list.append(&row);
+            }
+            let scroll = gtk::ScrolledWindow::builder()
+                .child(&list)
+                .hscrollbar_policy(gtk::PolicyType::Never)
+                .propagate_natural_height(true)
+                .max_content_height(360)
+                .css_classes(["facts"])
+                .build();
+            sheet.add(&scroll);
+            sheet.button(&app.sheets, "Close", Look::Main, || {});
+            app.sheets.show(sheet);
+        });
+    }
+
+    // ----- Recovery -----
+
+    pub(super) fn recover_jobs(self: &Rc<Self>) {
+        let (app, engine) = (Rc::clone(self), self.engine.clone());
+        glib::spawn_future_local(async move {
+            match run_in_background(move || engine.recover()).await {
+                Ok(jobs) => jobs.into_iter().for_each(|job| app.offer_to_continue(&job)),
+                Err(e) => app.show_error("Interrupted jobs cannot be checked", &e),
+            }
+        });
+    }
+
+    pub(super) fn offer_to_continue(self: &Rc<Self>, job: &Interrupted) {
+        let (title, text) = ask::describe_interrupted(job);
+        let mut sheet = Sheet::new(&title, &text);
+        let (id, kind) = (job.id, job.kind);
+        let keep = weak_call(self, move |app| {
+            let (app, engine) = (Rc::clone(app), app.engine.clone());
+            glib::spawn_future_local(async move {
+                match run_in_background(move || engine.dismiss(id)).await {
+                    Ok(()) => {
+                        app.show_note("Everything stays as it is.", kind.can_undo().then_some(id))
+                    }
+                    Err(e) => app.show_error("The job cannot be closed", &e),
+                }
+            });
+        });
+        // Escape must decide nothing, so the offer comes again at the next start.
+        sheet.button(&self.sheets, "Decide later", Look::Plain, || {});
+        sheet.button(&self.sheets, "Leave as it is", Look::Plain, keep);
+        let what = format::items(job.finished + job.remaining);
+        let resume = weak_call(self, move |app| {
+            let engine = app.engine.clone();
+            let about = About::earlier_job(kind, what.clone());
+            let options = app.options.borrow().job_options();
+            app.start_job(about, move || engine.resume(id, options));
+        });
+        sheet.button(&self.sheets, "Continue", Look::Main, resume);
+        self.sheets.show(sheet);
+    }
+}

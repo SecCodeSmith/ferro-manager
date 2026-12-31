@@ -1,0 +1,17 @@
+name: Prepare
+description: Installs Rust and the libraries that Ferro needs
+
+runs:
+  using: composite
+  steps:
+    - name: Install Rust
+      shell: bash
+      run: |
+        rustup toolchain install stable --profile minimal --component rustfmt,clippy
+        rustup default stable
+    - name: Install libraries
+      shell: bash
+      run: |
+        sudo apt-get update
+        sudo apt-get install --yes --no-install-recommends \
+          libgtk-4-dev libssl-dev openssh-server openssh-client btrfs-progs xfsprogs exfatprogs

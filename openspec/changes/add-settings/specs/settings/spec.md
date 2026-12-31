@@ -1,0 +1,34 @@
+# Spec Delta
+
+## Purpose
+
+Defines what a person can choose in Ferro and how the choices are kept.
+
+## ADDED Requirements
+
+### Requirement: Settings are kept safely
+
+Ferro SHALL use a changed setting at once and keep it for the next start. A file that cannot be understood MUST NOT be overwritten.
+
+#### Scenario: Settings are kept
+- **WHEN** settings are saved and read again
+- **THEN** they are the same
+
+#### Scenario: Settings of another version
+- **WHEN** the file lacks a setting or has an unknown one
+- **THEN** the default value is used, or the unknown one is ignored
+
+#### Scenario: Damaged settings
+- **WHEN** the file cannot be understood
+- **THEN** default values are used, the person is told, and the file stays as it is
+
+### Requirement: About Ferro
+Both apps SHALL show their version, licence and release notes without a network.
+
+#### Scenario: About Ferro
+- **WHEN** the person presses F1 and chooses About Ferro, or F9, S, A
+- **THEN** the version and the release notes appear, and the licence is one step away
+
+#### Scenario: Version, licence and notes
+- **WHEN** Ferro is built
+- **THEN** it contains the licence and the notes of its own version

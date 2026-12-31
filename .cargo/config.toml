@@ -1,0 +1,7 @@
+# SQLite without the parts that Ferro never uses: text search, geometry, JSON and extensions.
+[env]
+LIBSQLITE3_FLAGS = "-USQLITE_ENABLE_FTS3 -USQLITE_ENABLE_FTS3_PARENTHESIS -USQLITE_ENABLE_FTS5 -USQLITE_ENABLE_RTREE -USQLITE_ENABLE_DBSTAT_VTAB -USQLITE_ENABLE_STAT4 -USQLITE_ENABLE_LOAD_EXTENSION -USQLITE_SOUNDEX -DSQLITE_OMIT_LOAD_EXTENSION -DSQLITE_OMIT_JSON"
+
+# A shorter table for loading the program. It needs glibc 2.36 or newer.
+[target.x86_64-unknown-linux-gnu]
+rustflags = ["-Clink-arg=-Wl,-z,pack-relative-relocs"]

@@ -1,0 +1,19 @@
+[package]
+name = "ferro-core"
+description = "Safe file jobs for the Ferro file manager"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+rusqlite = { version = "0.44.0", features = ["bundled", "fallible_uint"] }
+rustix = { version = "1.1.7", features = ["fs", "process"] }
+thiserror = "2.0.28"
+
+[dev-dependencies]
+tempfile = "3.27.0"
