@@ -75,10 +75,13 @@ jobs:
       - name: Tests
         timeout-minutes: 30
         # Git Bash gives its programs the right to read every file, so denied rights would not count.
-        shell: pwsh
+        # The output goes to a file, because a pipe waits for every program that a test left behind.
+        shell: cmd
         run: |
-          cargo test ${{ matrix.crates }} --locked --no-fail-fast -- --nocapture 2>&1 | Tee-Object "$env:RUNNER_TEMP/tests.txt"
-          exit $LASTEXITCODE
+          cargo test ${{ matrix.crates }} --locked --no-fail-fast -- --nocapture > "%RUNNER_TEMP%\tests.txt" 2>&1
+          set result=%ERRORLEVEL%
+          type "%RUNNER_TEMP%\tests.txt"
+          exit /b %result%
         env:
           FERRO_KILL_RUNS: ${{ inputs.thorough && '400' || '100' }}
       - name: List the tests
