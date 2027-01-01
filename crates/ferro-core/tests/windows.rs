@@ -129,9 +129,11 @@ fn junction_is_copied_and_moved_as_a_link() {
     assert_eq!(real_path(&copy), outside);
     assert!(junction::exists(&copy).expect("a junction, not a symbolic link"));
     assert_eq!(read(outside.join("keep")), "x");
-    // The way through a junction is not taken.
-    let sources = vec![w.from.join("a/junction/keep")];
-    assert!(w.engine().plan(Request::Trash(sources)).is_err());
+    // A path through a junction means the item in the real folder, as on Linux.
+    let report = w.run(Request::Trash(vec![w.from.join("a/junction/keep")]));
+    assert_eq!(report.items[0].source, outside.join("keep"), "{report:#?}");
+    assert_eq!(w.run(Request::Restore(w.trashed())).done(), 1);
+    assert_eq!(read(outside.join("keep")), "x");
 
     if let Some(other) = World::two_disks() {
         fs::create_dir(other.from.join("a")).expect("dir");

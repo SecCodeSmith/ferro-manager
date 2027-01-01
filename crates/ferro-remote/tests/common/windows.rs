@@ -1,4 +1,4 @@
-//! The server runs in Git for Windows, or on Linux while this program runs in Wine.
+//! The server is the one of MSYS2 with its package `openssh`, or it runs on Linux while this program runs in Wine.
 //!
 //! In Wine, `tests/linux-server.sh` runs the scripts that are put into the folder
 //! `FERRO_TEST_SHELL`. Wine shows the whole file system of Linux as the drive `Z:`.
@@ -23,10 +23,11 @@ pub fn has_linux_server() -> bool {
 /// Runs a script on the side of the server.
 fn shell(script: &str) -> Result<String, String> {
     let Some(folder) = wine_folder() else {
-        let git =
-            std::env::var("FERRO_TEST_GIT").unwrap_or_else(|_| r"C:\Program Files\Git".into());
-        let output = Command::new(format!(r"{git}\bin\bash.exe")).arg("-c").arg(script).output();
-        let output = output.expect("these tests need Git for Windows");
+        let msys = std::env::var("FERRO_TEST_MSYS").unwrap_or_else(|_| r"C:\msys64".into());
+        let script = format!("PATH=/usr/bin:$PATH; {script}");
+        let output =
+            Command::new(format!(r"{msys}\usr\bin\bash.exe")).arg("-c").arg(script).output();
+        let output = output.expect("these tests need MSYS2 with its package openssh");
         let text = |bytes: &[u8]| String::from_utf8_lossy(bytes).into_owned();
         return if output.status.success() {
             Ok(text(&output.stdout))
@@ -120,7 +121,7 @@ pub fn succeeds(program: &str, args: &[&str]) -> bool {
     shell(&command(program, args)).is_ok()
 }
 
-/// The permissions on the server. Git for Windows has none.
+/// The permissions on the server. MSYS2 shows other ones.
 pub fn server_mode(path: &Path, expected: u32) -> u32 {
     if !has_linux_server() {
         return expected;
