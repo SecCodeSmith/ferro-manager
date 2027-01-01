@@ -6,7 +6,7 @@ members = ["crates/ferro-core", "crates/ferro-remote", "crates/ferro-common", "c
 version = "0.1.0"
 edition = "2024"
 license = "MIT"
-repository = "https://github.com/SecCodeSmith/ferro"
+repository = "https://github.com/SecCodeSmith/ferro-manager"
 publish = false
 
 [workspace.lints.rust]
