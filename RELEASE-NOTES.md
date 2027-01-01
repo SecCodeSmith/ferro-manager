@@ -1,5 +1,23 @@
 # Release notes
 
+## 0.1.2
+
+Ferro now also runs on Windows 10 and 11, with the desktop app and the terminal app in one installer. The Windows version is new and was tested only on test computers so far: use copies of your files first.
+
+### New
+
+- Windows: an installer with both apps that needs no administrator, and a `.zip` file with only the terminal app.
+- Windows: the trash is the Recycle Bin, so Explorer can restore what Ferro deleted, and Ferro what Explorer deleted.
+- Linux: `.deb` and `.rpm` packages. Each one has both apps and puts the desktop app in the menu.
+
+### Good to know
+
+- Windows: hidden extra data of a file (alternate data streams) is lost without a message when the file is copied or moved to another drive, except the mark that it was downloaded.
+- Windows: a copy gets the permissions of its new folder.
+- Windows: the installer is not signed, so Windows warns about an unknown publisher.
+- Windows: commands do not run in network folders such as `\\server\share`. Give the share a drive letter first.
+- The packages for Linux are not signed either. The README says how to install them.
+
 ## 0.1.1
 
 - Test the sign-in again (temporary)
