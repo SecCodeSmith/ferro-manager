@@ -47,6 +47,9 @@ impl App {
                 self.active_panel().focus();
             }
             "Backspace" => self.active_panel().go_up(),
+            "+" => self.start_tool("mark-pattern"),
+            "-" => self.start_tool("unmark-pattern"),
+            "*" => self.start_tool("invert"),
             "Insert" | "Space" => self.active_panel().toggle_selection(),
             key if self.active_panel().move_past_marks(key) => {}
             _ => return self.type_into_command_line(key, state),

@@ -403,8 +403,9 @@ impl App {
 
     fn open_connection(self: &Rc<Self>, profile: Profile) {
         if let Some(connection) = self.opened_as(&profile) {
-            let place = Place::on(&connection, connection.first_folder());
-            return self.active_panel().open_place(place);
+            let goal = self.goal.take().filter(|(goal, _)| *goal == profile.name);
+            let path = goal.map_or_else(|| connection.first_folder(), |(_, path)| path);
+            return self.active_panel().open_place(Place::on(&connection, path));
         }
         let app = Rc::clone(self);
         glib::spawn_future_local(async move {
@@ -527,7 +528,10 @@ impl App {
         for old in &old {
             self.panels.iter().for_each(|panel| panel.forget_connection(old, Some(&connection)));
         }
-        if !again {
+        let goal = self.goal.take().filter(|(goal, _)| *goal == name);
+        if let Some((_, path)) = goal {
+            self.active_panel().open_place(Place::on(&connection, path));
+        } else if !again {
             self.active_panel().open_place(Place::on(&connection, connection.first_folder()));
         }
         self.active_panel().focus();

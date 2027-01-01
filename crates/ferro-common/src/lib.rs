@@ -11,10 +11,12 @@ pub mod format;
 pub mod list;
 pub mod menu;
 pub mod options;
+pub mod pattern;
 pub mod server;
 pub mod shell;
 mod sys;
 pub mod text;
+pub mod tools;
 pub mod trail;
 pub mod work;
 

@@ -15,10 +15,12 @@ runs:
       run: |
         sudo apt-get update
         sudo apt-get install --yes --no-install-recommends \
-          libgtk-4-dev libssl-dev libsqlite3-dev openssh-server openssh-client btrfs-progs xfsprogs exfatprogs
+          libgtk-4-dev libssh2-1-dev libssl-dev libsqlite3-dev openssh-server openssh-client btrfs-progs xfsprogs exfatprogs
     - name: Prepare Windows
       if: runner.os == 'Windows'
       shell: bash
       run: |
         # The Perl of Git Bash cannot build OpenSSL.
+        # Git and Perl bring an SSH library that is not for our compiler.
+        echo "LIBSSH2_NO_PKG_CONFIG=1" >> "$GITHUB_ENV"
         echo "OPENSSL_SRC_PERL=C:/Strawberry/perl/bin/perl.exe" >> "$GITHUB_ENV"

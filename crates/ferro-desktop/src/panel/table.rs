@@ -27,7 +27,15 @@ pub(super) fn leads_up(entry: &Entry) -> bool {
 
 /// The row that leads to the folder above.
 pub(super) fn up_entry() -> Entry {
-    Entry { name: UP.into(), shown: UP.into(), folder: true, link: None, size: 0, modified: None }
+    Entry {
+        name: UP.into(),
+        shown: UP.into(),
+        folder: true,
+        link: None,
+        size: 0,
+        modified: None,
+        counted: false,
+    }
 }
 
 fn build_text_column(
@@ -116,7 +124,7 @@ fn build_name_column() -> gtk::ColumnViewColumn {
 fn build_size_column() -> gtk::ColumnViewColumn {
     let text = |entry: &Entry| match entry {
         _ if leads_up(entry) => "Up".to_string(),
-        _ if entry.folder => "Folder".to_string(),
+        _ if !entry.has_size() => "Folder".to_string(),
         _ if entry.link.is_some() => "Link".to_string(),
         _ => format::size(entry.size),
     };

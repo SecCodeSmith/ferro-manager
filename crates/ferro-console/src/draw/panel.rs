@@ -50,7 +50,7 @@ impl Columns {
 /// Name, size and time of a row. Without an entry it leads to the folder above.
 fn describe_row(entry: Option<&Entry>) -> [String; 3] {
     let Some(entry) = entry else { return ["..".into(), "Up".into(), String::new()] };
-    let size = if entry.folder { "Folder".to_string() } else { format::size(entry.size) };
+    let size = if !entry.has_size() { "Folder".to_string() } else { format::size(entry.size) };
     [describe_name(entry), size, entry.modified.map(format::time).unwrap_or_default()]
 }
 
@@ -130,8 +130,12 @@ impl Pen<'_, '_> {
         };
         let title = format!(" {} ", shorten(&path, room.saturating_sub(2)));
         let free = panel.free.map(|free| format!(" {} free ", format::size(free)));
-        let count = format!(" {} ", panel.describe_count());
-        let count_colour = if panel.picked.is_empty() { c.soft } else { c.hot };
+        let count = match panel.filter() {
+            "" => format!(" {} ", panel.describe_count()),
+            filter => format!(" {} · only {} ", panel.describe_count(), clean(filter)),
+        };
+        let count_colour =
+            if panel.picked.is_empty() && panel.filter().is_empty() { c.soft } else { c.hot };
         let free = free.filter(|free| width(free) + width(&count) < room);
         let mut block = Block::bordered()
             .border_type(self.border)

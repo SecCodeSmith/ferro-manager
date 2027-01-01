@@ -2,6 +2,8 @@
 # JSON and extensions. Linux uses the one of the system.
 [env]
 LIBSQLITE3_FLAGS = "-USQLITE_ENABLE_FTS3 -USQLITE_ENABLE_FTS3_PARENTHESIS -USQLITE_ENABLE_FTS5 -USQLITE_ENABLE_RTREE -USQLITE_ENABLE_DBSTAT_VTAB -USQLITE_ENABLE_STAT4 -USQLITE_ENABLE_LOAD_EXTENSION -USQLITE_SOUNDEX -DSQLITE_OMIT_LOAD_EXTENSION -DSQLITE_OMIT_JSON"
+# The SSH library of the system. Without it, as on Windows, Ferro builds its own.
+LIBSSH2_SYS_USE_PKG_CONFIG = "1"
 # The code in C is never left by a panic, so it needs no tables for that.
 CFLAGS_x86_64_unknown_linux_gnu = "-fno-asynchronous-unwind-tables -fno-unwind-tables"
 

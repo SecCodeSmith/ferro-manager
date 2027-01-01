@@ -14,9 +14,9 @@ A short script calls `dpkg-deb` and `rpmbuild`. Both are in Ubuntu, and nothing 
 
 `ferro` has the same programs as `ferro-ui` and `ferro-console`, so it excludes them and takes their place. The two small ones have no file in common and can be installed together.
 
-### 4. SQLite of the system, and small encryption code
+### 4. SQLite and libssh2 of the system, and small encryption code
 
-On Linux the apps use the SQLite of the system, as they do with OpenSSL. That takes a quarter of the download away, and the system repairs security problems in it. The apps need nothing newer than the version of Ubuntu 24.04. Windows has no SQLite for programs, so there it stays inside.
+On Linux the apps use the SQLite and the libssh2 of the system, as they do with OpenSSL. That takes a quarter of the download away, and the system repairs security problems in it. The apps need nothing newer than the version of Ubuntu 24.04. Windows has no SQLite for programs, so there it stays inside.
 
 Keys are read with the small versions of the encryption code. OpenSSL encrypts the files on their way, so copying is as fast as before.
 

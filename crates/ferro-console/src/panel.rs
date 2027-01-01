@@ -1,7 +1,7 @@
 //! One folder panel.
 
 use std::cmp::Ordering;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::ffi::OsString;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -10,6 +10,8 @@ use std::time::{Duration, SystemTime};
 
 use ferro_common::list::{Entry, Shown, read_folder};
 use ferro_common::options::Options;
+use ferro_common::pattern::Pattern;
+use ferro_common::tools::View;
 use ferro_common::trail::Trail;
 use ferro_common::{format, home};
 use ferro_remote::{Connection, Place};
@@ -47,6 +49,10 @@ pub struct Panel {
     pub reverse: bool,
     folders_first: bool,
     hidden: bool,
+    /// Only files that fit are shown. Empty without a filter.
+    filter: String,
+    /// Counted folders of this place.
+    sizes: HashMap<OsString, u64>,
     trail: Trail,
     reading: Option<(Receiver<Shown>, Then)>,
     /// When the folder itself was changed last, to notice changes of other programs.
@@ -68,6 +74,8 @@ impl Panel {
             reverse: false,
             folders_first: options.folders_first,
             hidden: options.hidden_files,
+            filter: String::new(),
+            sizes: HashMap::new(),
             trail: Trail::default(),
             reading: None,
             changed: None,
@@ -128,13 +136,53 @@ impl Panel {
             if self.picked.len() == self.entries.len() { HashSet::new() } else { all.collect() };
     }
 
+    /// The panel as a function of both apps sees it.
+    pub fn view(&self) -> View {
+        View {
+            place: self.place.clone(),
+            entries: self.entries.clone(),
+            selected: self.selected(),
+            filter: self.filter.clone(),
+        }
+    }
+
+    /// Marks exactly these names.
+    pub fn mark(&mut self, names: HashSet<OsString>) {
+        self.picked = names;
+        self.picked.retain(|name| self.entries.iter().any(|entry| entry.name == *name));
+    }
+
+    pub fn filter(&self) -> &str {
+        &self.filter
+    }
+
+    /// Shows only files that fit the pattern, as long as this folder is open.
+    pub fn use_filter(&mut self, filter: String) {
+        self.filter = filter;
+        self.start_reading(Then::Keep);
+    }
+
+    pub fn use_sizes(&mut self, sizes: Vec<(OsString, u64)>) {
+        self.sizes.extend(sizes);
+        self.show_sizes();
+        self.sort_by(self.sort, self.reverse);
+    }
+
+    fn show_sizes(&mut self) {
+        for entry in self.entries.iter_mut().filter(|entry| entry.folder) {
+            if let Some(size) = self.sizes.get(&entry.name) {
+                (entry.size, entry.counted) = (*size, true);
+            }
+        }
+    }
+
     /// `3 of 12 items selected, 4 MB`, like in the desktop app.
     pub fn describe_count(&self) -> String {
         let all = format::items(self.entries.len());
         if self.picked.is_empty() {
             return all;
         }
-        let picked = self.entries.iter().filter(|entry| self.is_picked(entry) && !entry.folder);
+        let picked = self.entries.iter().filter(|entry| self.is_picked(entry) && entry.has_size());
         let bytes: u64 = picked.map(|entry| entry.size).sum();
         let size = if bytes > 0 { format!(", {}", format::size(bytes)) } else { String::new() };
         format!("{} of {all} selected{size}", self.picked.len())
@@ -169,6 +217,17 @@ impl Panel {
         }
     }
 
+    /// Opens the folder of an item, with the cursor on it.
+    pub fn open_item(&mut self, item: &Place) {
+        let (Some(folder), Some(name)) = (item.parent(), item.path.file_name()) else { return };
+        if folder != self.place {
+            self.trail.leave(self.place.clone());
+        }
+        // A filter could hide it.
+        self.filter.clear();
+        self.show_place(folder, Then::Name(name.to_os_string()));
+    }
+
     pub fn go_back(&mut self) {
         if let Some(place) = self.trail.go_back(self.place.clone()) {
             self.show_place(place, Then::Top);
@@ -194,6 +253,10 @@ impl Panel {
     }
 
     fn show_place(&mut self, place: Place, then: Then) {
+        if place != self.place {
+            self.filter.clear();
+            self.sizes.clear();
+        }
         self.place = place;
         // The old entries belong to another folder. A key must never reach them.
         self.entries.clear();
@@ -276,7 +339,14 @@ impl Panel {
         let under = self.entry(self.cursor).map(|entry| entry.name.clone());
         self.message.clear();
         match shown {
-            Ok(content) => (self.entries, self.free) = (content.entries, content.free),
+            Ok(content) => {
+                (self.entries, self.free) = (content.entries, content.free);
+                if !self.filter.is_empty() {
+                    let pattern = Pattern::new(&self.filter);
+                    self.entries.retain(|entry| entry.folder || pattern.fits(&entry.shown));
+                }
+                self.show_sizes();
+            }
             Err(text) => {
                 self.entries.clear();
                 self.free = None;

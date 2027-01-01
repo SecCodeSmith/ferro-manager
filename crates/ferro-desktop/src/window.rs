@@ -13,6 +13,7 @@ mod options;
 mod server_files;
 mod sharing;
 mod title;
+mod tools;
 mod view;
 
 use std::cell::{Cell, OnceCell, RefCell};
@@ -84,6 +85,8 @@ struct App {
     /// A question about an edited file is open.
     undecided: Cell<bool>,
     bindings: RefCell<Bindings>,
+    /// A folder to open when this server is connected.
+    goal: RefCell<Option<(String, PathBuf)>>,
     /// Tells about new disks only as long as it is kept.
     disks: RefCell<Option<gio::VolumeMonitor>>,
 }
@@ -173,6 +176,7 @@ pub fn open(app: &gtk::Application, opening: &Opening) {
         holds_saving: Cell::new(false),
         undecided: Cell::new(false),
         bindings: RefCell::default(),
+        goal: RefCell::default(),
         disks: RefCell::default(),
     });
     window.set_titlebar(Some(&this.build_header()));

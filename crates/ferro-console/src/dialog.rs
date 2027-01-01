@@ -95,7 +95,7 @@ impl Dialog {
         })
     }
 
-    fn field(mut self, field: Field) -> Self {
+    pub fn field(mut self, field: Field) -> Self {
         self.fields.push(field);
         self
     }

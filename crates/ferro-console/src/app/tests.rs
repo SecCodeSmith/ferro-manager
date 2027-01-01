@@ -504,7 +504,7 @@ fn new_folder() {
 /// Scenario: Several items are selected
 #[test]
 fn one_item_only() {
-    for key in [KeyCode::F(2), KeyCode::F(3), KeyCode::F(4)] {
+    for key in [KeyCode::F(3), KeyCode::F(4)] {
         let mut test = Test::new();
         test.on("a.txt");
         test.keys(&[KeyCode::Insert, KeyCode::Insert, key]);

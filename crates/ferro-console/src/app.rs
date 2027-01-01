@@ -12,6 +12,7 @@ mod options;
 mod server_files;
 mod servers;
 mod sharing;
+mod tools;
 
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
@@ -112,6 +113,10 @@ pub struct App {
     unsaved: Vec<WorkingCopy>,
     calls: (Sender<Call>, Receiver<Call>),
     system_is_dark: bool,
+    /// Work of a function, and the window that shows it.
+    work: Option<tools::Shown>,
+    /// A folder to open when this server is connected.
+    goal: Option<(String, PathBuf)>,
     /// Calls that have not come back yet.
     waiting: usize,
     watched: Instant,
@@ -154,6 +159,8 @@ impl App {
             unsaved: Vec::new(),
             calls: channel(),
             system_is_dark: false,
+            work: None,
+            goal: None,
             waiting: 0,
             watched: Instant::now(),
             closing: false,
@@ -215,6 +222,7 @@ impl App {
             call(self);
         }
         self.handle_job_events();
+        self.show_work_progress();
         for panel in &mut self.panels {
             panel.take_content(Duration::ZERO);
         }
@@ -369,6 +377,9 @@ impl App {
             (KeyCode::Esc, NONE) => self.line.set(""),
             (KeyCode::Insert, NONE) => self.pick_entry(),
             (KeyCode::Char(' '), NONE) if !writing => self.pick_entry(),
+            (KeyCode::Char('+'), NONE | SHIFT) if !writing => self.run_command("mark-pattern"),
+            (KeyCode::Char('-'), NONE) if !writing => self.run_command("unmark-pattern"),
+            (KeyCode::Char('*'), NONE | SHIFT) if !writing => self.run_command("invert"),
             (KeyCode::Down, SHIFT) => self.active_panel().toggle_pick(1),
             (KeyCode::Up, SHIFT) => self.active_panel().toggle_pick(-1),
             (KeyCode::Char('a'), CONTROL) => self.active_panel().pick_all(),

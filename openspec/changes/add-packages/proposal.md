@@ -26,4 +26,4 @@ A release had only archives, one for each app. People had to put the files in pl
 
 ## Impact
 
-No new dependency in the apps. On Linux they use the SQLite of the system, like OpenSSL before. Building a release needs `rpm`.
+No new dependency in the apps. On Linux they use the SQLite and the libssh2 of the system, like OpenSSL before. Building a release needs `rpm`.

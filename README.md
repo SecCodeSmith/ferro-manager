@@ -71,7 +71,7 @@ git clone https://github.com/SecCodeSmith/ferro-manager.git
 cd ferro-manager
 ```
 
-Both apps need OpenSSL and, on Linux, SQLite (`libssl-dev` and `libsqlite3-dev` on Debian and Ubuntu). The desktop app also needs GTK 4.12 or newer (`libgtk-4-dev`).
+Both apps need OpenSSL and, on Linux, SQLite and libssh2 (`libssl-dev`, `libsqlite3-dev` and `libssh2-1-dev` on Debian and Ubuntu). The desktop app also needs GTK 4.12 or newer (`libgtk-4-dev`).
 
 ```bash
 cargo run --release -p ferro-desktop

@@ -35,6 +35,9 @@ const DEFAULT_KEYS: &[(&str, &[&str])] = &[
     ("back", &["Alt+Left"]),
     ("forward", &["Alt+Right"]),
     ("refresh-both", &["Ctrl+R"]),
+    ("find", &["Alt+F7", "Ctrl+F"]),
+    ("jump", &["Ctrl+S"]),
+    ("favourites", &["Ctrl+B"]),
     ("places-left", &["Alt+F1"]),
     ("places-right", &["Alt+F2"]),
 ];

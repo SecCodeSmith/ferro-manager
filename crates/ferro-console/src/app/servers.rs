@@ -219,8 +219,9 @@ impl App {
 
     fn open_connection(&mut self, profile: Profile) {
         if let Some(connection) = self.opened_as(&profile) {
-            let place = Place::on(&connection, connection.first_folder());
-            return self.active_panel().open_place(place);
+            let goal = self.goal.take().filter(|(name, _)| *name == profile.name);
+            let path = goal.map_or_else(|| connection.first_folder(), |(_, path)| path);
+            return self.active_panel().open_place(Place::on(&connection, path));
         }
         let title = format!("Connecting to {}", profile.name);
         let (ssh, target) = (self.keys.folder().to_path_buf(), profile.clone());
@@ -319,7 +320,10 @@ impl App {
                 .iter_mut()
                 .for_each(|panel| panel.forget_connection(old, Some(&connection)));
         }
-        if !again {
+        let goal = self.goal.take().filter(|(name, _)| *name == connection.profile().name);
+        if let Some((_, path)) = goal {
+            self.active_panel().open_place(Place::on(&connection, path));
+        } else if !again {
             self.active_panel().open_place(Place::on(&connection, connection.first_folder()));
         }
         self.show_note(&format!("Connected to {}.", connection.profile().name));

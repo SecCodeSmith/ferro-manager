@@ -9,6 +9,9 @@ use super::*;
 impl App {
     pub(super) fn request_rename(&mut self) {
         let panel = self.active_panel();
+        if panel.selected().len() > 1 {
+            return self.start_tool("rename-many");
+        }
         let place = panel.place.clone();
         match text::choose_one(panel.selected()) {
             Ok(path) => {

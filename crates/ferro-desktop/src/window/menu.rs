@@ -290,18 +290,33 @@ impl App {
         for (name, call) in actions {
             self.add_action(name, None, call);
         }
+        self.add_action("jump", None, App::start_jump);
+        for name in [
+            "find",
+            "permissions",
+            "new-link",
+            "folder-size",
+            "mark-pattern",
+            "unmark-pattern",
+            "invert",
+            "compare",
+        ] {
+            self.add_action(name, None, |app| app.start_tool(name));
+        }
         self.add_action("keys", None, App::show_all_keys);
         self.add_action("change-keys", None, |app| app.show_bindings("", ""));
         self.add_action("about", None, |app| app.show_about(Page::Notes));
         self.add_action("hidden", Some(false.to_variant()), App::toggle_hidden);
 
         // The entries of a panel make it the active one first.
-        let panel_actions: [(&str, Command); 5] = [
+        let panel_actions: [(&str, Command); 7] = [
             ("link", |app| app.show_address_form("")),
             ("disconnect", App::disconnect_shown),
             ("places", |app| app.active_panel().open_places()),
             ("go-to", |app| app.active_panel().edit_address()),
             ("refresh", |app| app.active_panel().refresh()),
+            ("filter", |app| app.start_tool("filter")),
+            ("favourites", |app| app.start_tool("favourites")),
         ];
         for index in 0..2 {
             for (name, call) in panel_actions {
@@ -321,6 +336,7 @@ impl App {
             });
             self.add_choice(&format!("saved-{index}"), None, move |app, name| {
                 app.activate_panel(index);
+                app.goal.take();
                 app.open_saved(name);
             });
         }

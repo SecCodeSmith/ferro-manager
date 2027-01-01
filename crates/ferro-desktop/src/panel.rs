@@ -4,6 +4,7 @@ mod locations;
 mod table;
 
 use std::cell::{Cell, RefCell};
+use std::collections::{HashMap, HashSet};
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -11,6 +12,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use ferro_bridge::media;
+use ferro_common::pattern::Pattern;
+use ferro_common::tools::View;
 use ferro_remote::{Connection, Place};
 use gtk::prelude::*;
 use gtk::{gdk, gio, glib, pango};
@@ -37,6 +40,10 @@ pub struct Panel {
     pub root: gtk::Box,
     place: RefCell<Place>,
     hidden: Cell<bool>,
+    /// Only files that fit are shown. Empty without a filter.
+    filter: RefCell<String>,
+    /// Counted folders of this place.
+    sizes: RefCell<HashMap<OsString, u64>>,
     folders_first: Rc<Cell<bool>>,
     folder_order: gtk::CustomSorter,
     time: gtk::ColumnViewColumn,
@@ -139,6 +146,8 @@ impl Panel {
             root,
             place: RefCell::new(Place::local(path)),
             hidden: Cell::new(options.hidden_files),
+            filter: RefCell::default(),
+            sizes: RefCell::default(),
             folders_first,
             folder_order,
             time,
@@ -353,6 +362,55 @@ impl Panel {
         items.map(|object| path.join(&entry_of(object).name)).collect()
     }
 
+    fn objects(&self) -> impl Iterator<Item = glib::Object> {
+        (0..self.selection.n_items()).filter_map(|position| self.selection.item(position))
+    }
+
+    /// The panel as a function of both apps sees it.
+    pub fn view(&self) -> View {
+        let entries = self.objects().map(|object| entry_of(&object).clone());
+        View {
+            place: self.place(),
+            entries: entries.filter(|entry| !leads_up(entry)).collect(),
+            selected: self.selected(),
+            filter: self.filter.borrow().clone(),
+        }
+    }
+
+    /// Marks exactly these names.
+    pub fn mark(&self, names: &HashSet<OsString>) {
+        let marked = gtk::Bitset::new_empty();
+        for (position, object) in (0..).zip(self.objects()) {
+            if names.contains(&entry_of(&object).name) {
+                marked.add(position);
+            }
+        }
+        self.marking.set(!marked.is_empty());
+        self.selection.set_selection(&marked, &gtk::Bitset::new_range(0, self.selection.n_items()));
+    }
+
+    /// Shows only files that fit the pattern, as long as this folder is open.
+    pub fn use_filter(self: &Rc<Self>, filter: String) {
+        self.filter.replace(filter);
+        self.start_reading(Then::Keep);
+    }
+
+    pub fn use_sizes(self: &Rc<Self>, sizes: &[(OsString, u64)]) {
+        self.sizes.borrow_mut().extend(sizes.iter().cloned());
+        self.start_reading(Then::Keep);
+    }
+
+    /// Opens the folder of an item, and selects the item.
+    pub fn open_item(self: &Rc<Self>, item: &Place) {
+        let (Some(folder), Some(name)) = (item.parent(), item.path.file_name()) else { return };
+        if folder != self.place() {
+            self.trail.borrow_mut().leave(self.place());
+        }
+        // A filter could hide it.
+        self.filter.take();
+        self.show_place(folder, Then::Name(name.to_os_string()));
+    }
+
     fn selected_objects(&self) -> Vec<glib::Object> {
         let set = self.selection.selection();
         let mut found = Vec::new();
@@ -519,6 +577,10 @@ impl Panel {
 
     fn show_place(self: &Rc<Self>, place: Place, then: Then) {
         let is_slow = !place.is_local();
+        if place != self.place() {
+            self.filter.take();
+            self.sizes.take();
+        }
         *self.place.borrow_mut() = place;
         if is_slow {
             self.hide_rows();
@@ -606,7 +668,20 @@ impl Panel {
     fn show_content(&self, result: Shown, then: Then) {
         let had_focus = self.had_focus.take() || self.has_focus();
         let content = match result {
-            Ok(content) => content,
+            Ok(mut content) => {
+                let filter = self.filter.borrow();
+                if !filter.is_empty() {
+                    let pattern = Pattern::new(&filter);
+                    content.entries.retain(|entry| entry.folder || pattern.fits(&entry.shown));
+                }
+                let sizes = self.sizes.borrow();
+                for entry in content.entries.iter_mut().filter(|entry| entry.folder) {
+                    if let Some(size) = sizes.get(&entry.name) {
+                        (entry.size, entry.counted) = (*size, true);
+                    }
+                }
+                content
+            }
             Err(text) => {
                 self.store.remove_all();
                 self.free.set_text("");
@@ -681,7 +756,10 @@ impl Panel {
         let mut selected = self.selected_objects();
         let up = self.selection.item(0).is_some_and(|object| leads_up(&entry_of(&object)));
         let all = self.selection.n_items() as usize - usize::from(up);
-        self.count.set_text(&format::items(all));
+        self.count.set_text(&match self.filter.borrow().as_str() {
+            "" => format::items(all),
+            filter => format!("{} · only {filter}", format::items(all)),
+        });
         if let [only] = selected.as_slice() {
             let entry = entry_of(only);
             self.detail.set_text(if leads_up(&entry) { "Folder above" } else { &entry.shown });
@@ -693,7 +771,7 @@ impl Panel {
             return;
         }
         let bytes =
-            selected.iter().map(|o| entry_of(o)).filter(|e| !e.folder).map(|e| e.size).sum();
+            selected.iter().map(|o| entry_of(o)).filter(|e| e.has_size()).map(|e| e.size).sum();
         let mut text = format!("{} of {} selected", selected.len(), format::items(all));
         if bytes > 0 {
             text.push_str(&format!(", {}", format::size(bytes)));

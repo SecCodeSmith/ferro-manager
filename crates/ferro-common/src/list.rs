@@ -16,6 +16,15 @@ pub struct Entry {
     pub link: Option<PathBuf>,
     pub size: u64,
     pub modified: Option<SystemTime>,
+    /// The size of this folder was counted.
+    pub counted: bool,
+}
+
+impl Entry {
+    /// Files always have a size, and folders after they were counted.
+    pub fn has_size(&self) -> bool {
+        !self.folder || self.counted
+    }
 }
 
 pub struct Content {
@@ -57,6 +66,7 @@ fn read_server(server: &Connection, path: &Path, hidden: bool) -> Shown {
         link: item.link.filter(|_| item.info.kind == Kind::Link),
         size: item.info.size,
         modified: Some(item.info.modified),
+        counted: false,
     });
     Ok(Content { entries: entries.collect(), free: None })
 }
@@ -83,6 +93,7 @@ fn read_local(path: &Path, hidden: bool) -> std::io::Result<Content> {
             link,
             size: meta.len(),
             modified: meta.modified().ok(),
+            counted: false,
         });
     }
     Ok(Content { entries, free: crate::sys::read_free_space(path) })

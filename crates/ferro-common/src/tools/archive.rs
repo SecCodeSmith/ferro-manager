@@ -1,0 +1,1 @@
+//! Opening archives like folders.

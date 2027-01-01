@@ -10,6 +10,9 @@ use crate::sheet::Then;
 
 impl App {
     pub(super) fn request_rename(self: &Rc<Self>) {
+        if self.active_panel().selected().len() > 1 {
+            return self.start_tool("rename-many");
+        }
         let server = self.active_panel().place().server;
         let source = match text::choose_one(self.active_panel().selected()) {
             Ok(path) => path,

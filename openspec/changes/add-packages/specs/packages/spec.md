@@ -34,6 +34,14 @@ A release SHALL have `.deb`, `.rpm` and `.tar.xz` files, with both apps, with on
 - **WHEN** a person removes the package
 - **THEN** both apps are gone
 
+### Requirement: Libraries of the system
+
+On Linux, the apps SHALL use OpenSSL, zlib, SQLite, libssh2 and GTK of the system, so that the system repairs them.
+
+#### Scenario: Needed libraries
+- **WHEN** a person installs a package on Linux
+- **THEN** the system installs the libraries that are missing
+
 ### Requirement: Small downloads
 
 For Linux, every file with only one of the apps SHALL be smaller than 1,000,000 bytes.

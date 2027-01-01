@@ -13,8 +13,14 @@ const PANEL: &[&[Entry]] = &[
         ("Sort by _size", "sort::Size"),
         ("Sort by _time", "sort::Modified"),
         ("Re_verse order", "reverse"),
+        ("Fi_lter…", "filter"),
     ],
-    &[("_Places…", "places"), ("_Go to folder", "go-to"), ("_Read again", "refresh")],
+    &[
+        ("_Places…", "places"),
+        ("_Favourites…", "favourites"),
+        ("_Go to folder", "go-to"),
+        ("_Read again", "refresh"),
+    ],
 ];
 const TO_TRASH: &str = if cfg!(windows) { "Move _to the Recycle Bin" } else { "Move to _trash" };
 const ACTIONS: &[&[Entry]] = &[
@@ -24,13 +30,24 @@ const ACTIONS: &[&[Entry]] = &[
         ("_Rename…", "rename"),
         ("_New folder…", "new-folder"),
     ],
-    &[("_View", "view"), ("_Edit", "edit")],
+    &[("_View", "view"), ("_Edit", "edit"), ("Find _files…", "find")],
+    &[
+        ("Permi_ssions…", "permissions"),
+        ("Create _link…", "new-link"),
+        ("Folder si_ze", "folder-size"),
+    ],
     &[(TO_TRASH, "trash"), ("_Delete permanently…", "delete")],
     &[("_Undo", "undo"), ("_History…", "history"), ("_Pause or cancel…", "jobs")],
     &[("E_xit", "exit")],
 ];
 const PANELS: &[&[Entry]] = &[
-    &[("Show _hidden files", "hidden")],
+    &[("Show _hidden files", "hidden"), ("_Jump to a name", "jump")],
+    &[
+        ("Select by _pattern…", "mark-pattern"),
+        ("U_nselect by pattern…", "unmark-pattern"),
+        ("_Invert the selection", "invert"),
+        ("Compa_re folders…", "compare"),
+    ],
     &[("S_wap panels", "swap"), ("Same folder in _other panel", "same-folder")],
     &[("First panel _larger", "larger"), ("First panel _smaller", "smaller")],
     &[("_Command line", "command-line"), ("Command o_utput", "output"), ("Stop co_mmand", "stop")],
@@ -78,6 +95,7 @@ pub const OTHER_KEYS: &[(&str, &str)] = &[
     ("Backspace", "Folder above"),
     ("Space or Insert", "Select or not, and go on"),
     ("Shift+Up, Shift+Down", "Select several"),
+    ("+, -, *", "Select or unselect by a pattern, invert"),
     ("Ctrl+A", "Select all"),
     ("Escape", "Close a menu or a window"),
 ];

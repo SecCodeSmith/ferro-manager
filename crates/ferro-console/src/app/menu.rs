@@ -198,10 +198,14 @@ impl App {
             "places-right" => self.show_places(1),
             // Here the command itself gets Ctrl+C, so there is nothing to stop.
             "stop" => {}
+            "jump" => self.start_jump(),
             "about" => self.show_about(Page::Notes),
-            saved => match saved.strip_prefix("saved::") {
-                Some(name) => self.open_saved(name),
-                None => debug_assert!(false, "unknown command {saved}"),
+            other => match other.strip_prefix("saved::") {
+                Some(name) => {
+                    self.goal = None;
+                    self.open_saved(name);
+                }
+                None => self.start_tool(other),
             },
         }
     }
