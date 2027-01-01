@@ -92,7 +92,7 @@ swap = []
 
 Press F9, L, H and type an address like `anna@example.org` to open a server in the left panel (F9, R, H for the right one). Saved servers are in the same menus and have a number. Ferro uses SFTP, your keys in `~/.ssh` and the same `known_hosts` file as OpenSSH. Passwords and passphrases are never saved.
 
-Copy, move, delete, rename, new folder, view and edit work on a server as well. Deleting there is permanent, because a server has no trash. For F4 your editor gets a copy, and every time you save, Ferro saves the file on the server. If somebody else changed it meanwhile, Ferro asks first. Changes that could not be saved stay in `~/.local/state/ferro/edit`. If you close the window while a file may still be open in your editor, Ferro asks whether to save. Nothing on a server can be undone with Ctrl+Z.
+Copy, move, delete, rename, new folder, view and edit work on a server as well. Deleting there is permanent, because a server has no trash. For F4 your editor gets a copy, and every time you save, Ferro saves the file on the server. If somebody else changed it meanwhile, Ferro asks first. Changes that could not be saved stay in `~/.local/state/ferro/edit`. If you close the window while a file may still be open in your editor, Ferro asks whether to save. Deleted files on a server can be restored with Ctrl+Z.
 
 To log in with a key, open the server once with your password. Then press F9, C, K, create a key and choose **Allow on server**.
 
