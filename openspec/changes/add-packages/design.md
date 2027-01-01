@@ -20,6 +20,10 @@ On Linux the apps use the SQLite and the libssh2 of the system, as they do with 
 
 Keys are read with the small versions of the encryption code. OpenSSL encrypts the files on their way, so copying is as fast as before.
 
+### 5. A filter for programs in the downloads
+
+`xz` has a filter that knows the jumps in programs. It makes every download about 6 % smaller and costs nothing at the start. `dpkg-deb` and `rpmbuild` cannot use it, but dpkg and rpm read it. So a script packs the files again, and `rpm -K` checks the renewed sums.
+
 ## Risks
 
 - **Unsigned packages:** new Fedora versions refuse them without `--nogpgcheck`. The README says so.

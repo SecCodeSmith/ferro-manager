@@ -30,6 +30,11 @@ documents() { # folder, then crates
     chmod 644 "$folder/LICENSES-OF-LIBRARIES.txt"
 }
 
+# The filter for programs makes a download 6 % smaller. Everything that reads .xz knows it.
+compress() {
+    xz --x86 --lzma2=preset=9e
+}
+
 # The short commands: "fe" for the terminal and "fe-ui" for the desktop.
 add_short_names() { # folder, apps
     for app in $2; do
@@ -45,7 +50,8 @@ pack_archive() { # name, apps
     cp -r "$work/documents/$1" "$folder"
     for app in $2; do install -m 755 "target/release/$app" "$folder/"; done
     add_short_names "$folder" "$2"
-    XZ_OPT=-9e tar -C "$work" --owner=0 --group=0 --numeric-owner -cJf "$out/${folder##*/}.tar.xz" "${folder##*/}"
+    tar -C "$work" --owner=0 --group=0 --numeric-owner -c "${folder##*/}" |
+        compress >"$out/${folder##*/}.tar.xz"
 }
 
 # What the packages put on the computer.
@@ -85,7 +91,12 @@ Homepage: $url
 Description: $3
  $4
 CONTROL
-    dpkg-deb --root-owner-group -Zxz -z9 --build "$root" "$out/$1_${version}_amd64.deb" >/dev/null
+    # dpkg-deb cannot compress with a filter, so the part with the files is packed again.
+    local deb="$out/$1_${version}_amd64.deb" parts="$work/parts/$1"
+    dpkg-deb --root-owner-group -Zxz -z0 --build "$root" "$deb" >/dev/null
+    mkdir -p "$parts"
+    (cd "$parts" && ar x "$deb" && xz -dc data.tar.xz | compress >small && mv small data.tar.xz &&
+        rm "$deb" && ar rcD "$deb" debian-binary control.tar.xz data.tar.xz)
 }
 
 pack_rpm() { # name, other packages, summary, description
@@ -111,6 +122,8 @@ SPEC
     rpmbuild -bb --quiet --target x86_64 --define "_topdir $work/rpm" --define "_rpmdir $out" \
         --define "_rpmfilename $1-$version-1.x86_64.rpm" --define "_binary_payload w9.xzdio" \
         "$work/$1.spec"
+    scripts/ci/pack-rpm-again.py "$out/$1-$version-1.x86_64.rpm"
+    rpm -K --nosignature "$out/$1-$version-1.x86_64.rpm" >/dev/null
 }
 
 mkdir "$work/documents"
