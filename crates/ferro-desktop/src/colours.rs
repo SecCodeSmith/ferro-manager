@@ -124,15 +124,20 @@ mod system {
 mod system {
     use gtk::prelude::*;
 
-    pub type Follower = ();
+    /// Nothing to keep: the window itself looks.
+    pub struct Follower;
 
     /// A person changes the colours in another window, so Ferro looks when it gets active again.
-    pub fn follow(window: &gtk::ApplicationWindow, tell: impl Fn(Option<bool>) + 'static) {
+    pub fn follow(
+        window: &gtk::ApplicationWindow,
+        tell: impl Fn(Option<bool>) + 'static,
+    ) -> Follower {
         tell(ferro_common::read_system_dark());
         window.connect_is_active_notify(move |window| {
             if window.is_active() {
                 tell(ferro_common::read_system_dark());
             }
         });
+        Follower
     }
 }
