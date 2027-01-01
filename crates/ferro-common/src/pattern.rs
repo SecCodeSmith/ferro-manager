@@ -20,6 +20,18 @@ impl Pattern {
         Self(parts.map(|part| fold(&part)).collect())
     }
 
+    /// Like [`Pattern::new`], but a word without `*` and `?` fits every name that contains it.
+    pub fn for_search(text: &str) -> Self {
+        let mut all = Self::new(text);
+        for part in &mut all.0 {
+            if !part.iter().any(|c| matches!(c, '*' | '?')) {
+                part.insert(0, '*');
+                part.push('*');
+            }
+        }
+        all
+    }
+
     /// Whether one of the patterns fits the whole name. Without a pattern nothing fits.
     pub fn fits(&self, name: &str) -> bool {
         let name = fold(name);

@@ -14,6 +14,7 @@ pub mod rename;
 pub mod select;
 #[cfg(test)]
 mod testing;
+mod tree;
 
 use std::collections::HashSet;
 use std::ffi::OsString;

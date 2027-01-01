@@ -121,6 +121,7 @@ Both apps start with the same keys:
 | Ctrl+O | Output of the commands |
 | F1, F10 | All keys, exit |
 | Ctrl+R | Read both folders again |
+| Alt+F7 or Ctrl+F | Find files by name or by a text inside |
 | Ctrl+Z, Ctrl+J | Undo, history |
 | Ctrl+L, Ctrl+H | Type a path, show hidden files |
 
@@ -129,6 +130,8 @@ In the console app Alt+Enter puts the selected names into the command, and Alt+P
 F2 with several selected items asks for a pattern: `Holiday ##` makes `Holiday 01.jpg`, `Holiday 02.jpg` and so on, and `*` is the old name. You see all new names first, and one Ctrl+Z brings the old ones back.
 
 F9, L, L shows only the files that fit a pattern. F9, P, R compares the folders of both panels, and selects what is missing or differs.
+
+F9, A, Z counts the size of the selected folders, or of all folders if the cursor is on the first row. This and finding files also work on servers, and neither follows links.
 
 ### Permissions and links
 

@@ -17,6 +17,7 @@ pub struct Entry {
     pub shown: String,
     pub folder: bool,
     pub link: Option<PathBuf>,
+    /// 0 for folders that were not counted.
     pub size: u64,
     pub modified: Option<SystemTime>,
     /// The size of this folder was counted.
@@ -73,7 +74,7 @@ fn read_server(server: &Connection, path: &Path, hidden: bool) -> Shown {
         name: item.name,
         folder: item.folder,
         link: item.link.filter(|_| item.info.kind == Kind::Link),
-        size: item.info.size,
+        size: if item.folder { 0 } else { item.info.size },
         modified: Some(item.info.modified),
         counted: false,
     });
@@ -100,7 +101,7 @@ fn read_local(path: &Path, hidden: bool) -> std::io::Result<Content> {
             name,
             folder,
             link,
-            size: meta.len(),
+            size: if folder { 0 } else { meta.len() },
             modified: meta.modified().ok(),
             counted: false,
         });
