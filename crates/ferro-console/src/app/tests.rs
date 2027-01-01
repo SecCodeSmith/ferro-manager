@@ -390,3 +390,40 @@ fn mounted_disks() {
                 40 35 98:0 / /media/anna/USB\\040stick rw - vfat /dev/sdb1 rw\n";
     assert_eq!(parse_mounts(text), [PathBuf::from("/media/anna/USB stick")]);
 }
+
+/// Scenario: Changing a key in the window
+#[test]
+fn changed_keys() {
+    let mut test = Test::new();
+    test.keys(&[KeyCode::F(9), KeyCode::Char('s'), KeyCode::Char('y')]);
+    assert_eq!(test.app.dialogs[0].title, "Change keys");
+    test.app.show_bindings("copy");
+    test.keys(&[KeyCode::Enter]);
+    // A key in use is refused, and the window waits for another one.
+    test.keys(&[KeyCode::F(6)]);
+    assert!(test.app.dialogs[0].error.contains("Move to other panel"));
+    test.press(KeyCode::Char('d'), KeyModifiers::CONTROL);
+    test.app.dialogs.clear();
+
+    test.on("a.txt");
+    test.keys(&[KeyCode::F(5)]);
+    assert!(!test.root.join("to/a.txt").exists());
+    test.press(KeyCode::Char('d'), KeyModifiers::CONTROL);
+    assert!(test.root.join("to/a.txt").exists());
+
+    // The next start and the menus know the key too.
+    let saved = Options::load(&test.root.join("config/settings.toml")).unwrap();
+    assert_eq!(saved.keys["copy"], ["Ctrl+D"]);
+    assert_eq!(test.app.menu_rows(1)[0].key, "Ctrl+D");
+}
+
+/// Scenario: Keys while writing
+#[test]
+fn keys_while_writing() {
+    let mut test = Test::new();
+    test.on("a.txt");
+    test.type_text("ls");
+    test.keys(&[KeyCode::Home, KeyCode::Delete]);
+    assert_eq!(test.app.line.text(), "s");
+    assert!(test.root.join("from/a.txt").exists());
+}

@@ -10,7 +10,7 @@ type Field = fn(&mut Options) -> &mut bool;
 
 impl App {
     /// Changes settings, uses them at once and saves them.
-    fn change_options(&mut self, change: impl FnOnce(&mut Options)) {
+    pub(super) fn change_options(&mut self, change: impl FnOnce(&mut Options)) {
         change(&mut self.options);
         for panel in &mut self.panels {
             panel.use_options(&self.options);
@@ -69,7 +69,7 @@ impl App {
         self.show_options(
             Dialog::new("File list", ""),
             &[
-                ("Show hidden files (Ctrl+H)", |o| &mut o.hidden_files),
+                ("Show hidden files", |o| &mut o.hidden_files),
                 ("Folders before files", |o| &mut o.folders_first),
                 ("Show the time of the last change", |o| &mut o.show_time),
                 ("Insert selects and moves down", |o| &mut o.insert_moves_down),
@@ -82,9 +82,9 @@ impl App {
         self.show_options(
             Dialog::new("Confirmation", text),
             &[
-                ("Copy (F5)", |o| &mut o.confirm_copy),
-                ("Move (F6)", |o| &mut o.confirm_move),
-                ("Move to trash (F8)", |o| &mut o.confirm_trash),
+                ("Copy", |o| &mut o.confirm_copy),
+                ("Move", |o| &mut o.confirm_move),
+                ("Move to trash", |o| &mut o.confirm_trash),
                 ("Close Ferro", |o| &mut o.confirm_exit),
             ],
         );

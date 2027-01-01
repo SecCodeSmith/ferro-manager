@@ -1,5 +1,6 @@
 //! The app without the terminal: what it knows, and what the keys do.
 
+mod bindings;
 mod command_line;
 mod folders;
 mod jobs;
@@ -16,6 +17,7 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::{Duration, Instant};
 
 use ferro_common::ask::{self, Look};
+use ferro_common::bindings::Bindings;
 use ferro_common::options::Options;
 use ferro_common::shell::{self, Line};
 use ferro_common::work::{About, Meter, RunningJob};
@@ -77,6 +79,7 @@ pub struct App {
     pub share: u16,
     pub options: Options,
     options_file: PathBuf,
+    pub bindings: Bindings,
     settings: Settings,
     keys: Keys,
     connections: Vec<Arc<Connection>>,
@@ -134,7 +137,9 @@ impl App {
             hits: Vec::new(),
             clicked: None,
             options_file,
+            bindings: Bindings::default(),
         };
+        app.load_bindings();
         if let Some(reason) = damaged {
             let file = format::folder(&app.options_file);
             app.show_note(&format!(
@@ -263,10 +268,26 @@ impl App {
         if self.menu.is_some() {
             return self.handle_menu_key(key);
         }
+        if self.capture_key(key) {
+            return;
+        }
         let Some(dialog) = self.dialogs.front_mut() else { return };
         if let Some(button) = dialog.key(key) {
             self.press_button(button);
         }
+    }
+
+    /// Gives a key to a dialog that waits for one. Returns whether the dialog took it.
+    fn capture_key(&mut self, key: KeyEvent) -> bool {
+        let Some(chord) = bindings::read_chord(key) else { return false };
+        let call = self.dialogs.front().and_then(|dialog| dialog.captured(&chord));
+        if let Some(call) = call
+            && let Some(dialog) = self.dialogs.pop_front()
+        {
+            call(self, dialog, chord);
+            return true;
+        }
+        false
     }
 
     /// Closes the open dialog and does what the button says.
@@ -292,20 +313,13 @@ impl App {
         const SHIFT: KeyModifiers = KeyModifiers::SHIFT;
         const CONTROL: KeyModifiers = KeyModifiers::CONTROL;
         const ALT: KeyModifiers = KeyModifiers::ALT;
-        let both = SHIFT | ALT;
         let writing = !self.line.is_empty();
+        let chord = bindings::read_chord(key).filter(|chord| !(writing && chord.edits_text()));
+        if let Some(command) = chord.and_then(|chord| self.bindings.find_command(&chord)) {
+            return self.run_command(command);
+        }
         match (key.code, key.modifiers) {
             (KeyCode::F(9), NONE) => self.open_menu(),
-            (KeyCode::F(1), NONE) => self.show_all_keys(),
-            (KeyCode::F(1), ALT) => self.show_places(0),
-            (KeyCode::F(2), ALT) => self.show_places(1),
-            (KeyCode::F(5), NONE) => self.request_transfer(false),
-            (KeyCode::F(6), NONE) => self.request_transfer(true),
-            (KeyCode::F(8) | KeyCode::Delete, SHIFT) => self.request_delete(),
-            // Many terminals send this for Shift+F8.
-            (KeyCode::F(20), NONE) => self.request_delete(),
-            (KeyCode::F(8), NONE) => self.request_trash(),
-            (KeyCode::F(10), NONE) | (KeyCode::Char('q'), CONTROL) => self.request_exit(),
             (KeyCode::Tab, NONE) => self.active = 1 - self.active,
             (KeyCode::Enter, ALT | CONTROL) => self.insert_selected_names(),
             (KeyCode::Enter, NONE) if writing => self.run_line(),
@@ -317,26 +331,11 @@ impl App {
             }
             (KeyCode::Down, SHIFT) => self.active_panel().toggle_pick(1),
             (KeyCode::Up, SHIFT) => self.active_panel().toggle_pick(-1),
-            (KeyCode::Char('z'), CONTROL) => self.undo_last_job(),
-            (KeyCode::Char('j'), CONTROL) => self.show_history(),
-            (KeyCode::Char('p'), CONTROL) => self.show_jobs(),
-            (KeyCode::Char('h'), CONTROL) => self.toggle_hidden(),
-            (KeyCode::Char('u'), CONTROL) => self.swap_panels(),
-            (KeyCode::Char('l'), CONTROL) => self.edit_address(),
-            (KeyCode::Char('r'), CONTROL) => self.panels.iter_mut().for_each(Panel::refresh),
-            (KeyCode::Char('o'), CONTROL) => self.outside = Some(Outside::Look),
             (KeyCode::Char('a'), CONTROL) => self.active_panel().pick_all(),
-            (KeyCode::Char('i'), ALT) => self.show_same_folder(),
             (KeyCode::Char('p'), ALT) => self.recall_line(true),
             (KeyCode::Char('n'), ALT) => self.recall_line(false),
-            (KeyCode::Left, modifiers) if modifiers == both => self.move_divider(-5),
-            (KeyCode::Right, modifiers) if modifiers == both => self.move_divider(5),
-            (KeyCode::Up, ALT) => self.active_panel().go_up(),
-            (KeyCode::Left, ALT) => self.active_panel().go_back(),
-            (KeyCode::Right, ALT) => self.active_panel().go_forward(),
             (KeyCode::Char(' '), NONE) if !writing => self.active_panel().toggle_pick(0),
             (KeyCode::Backspace, NONE) if !writing => self.active_panel().go_up(),
-            (KeyCode::Delete, NONE) if !writing => self.request_trash(),
             (KeyCode::Up | KeyCode::Down | KeyCode::PageUp | KeyCode::PageDown, NONE) => {
                 self.move_cursor(key.code);
             }

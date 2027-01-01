@@ -13,8 +13,7 @@ use crate::format;
 use crate::work::RunningJob;
 
 pub const NOT_ON_SERVER: &str = "Deleting on a server is not possible yet. Nothing was changed.";
-pub const NO_MOVE_ON_SERVER: &str =
-    "Moving is not possible with a server yet. Copy with F5 instead.";
+pub const NO_MOVE_ON_SERVER: &str = "Moving is not possible with a server yet. Copy instead.";
 pub const ONLY_CD_ON_SERVER: &str =
     "On a server only cd works. Commands can run only on this computer.";
 pub const COPY_TO_OPEN: &str = "Copy the file to this computer to open it.";

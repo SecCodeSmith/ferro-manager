@@ -139,6 +139,31 @@ impl Sheet {
         self.focus = Some(widget.clone().upcast());
     }
 
+    /// Lets Tab leave a list at once. GTK would go through every row, and the arrow keys do that.
+    pub fn leave_list_with_tab(&self, list: &gtk::ListBox) {
+        let keys = gtk::EventControllerKey::new();
+        keys.set_propagation_phase(gtk::PropagationPhase::Capture);
+        let (weak, buttons, main) = (list.downgrade(), self.buttons.downgrade(), self.main.clone());
+        keys.connect_key_pressed(move |_, key, _, _| {
+            let (Some(list), Some(buttons)) = (weak.upgrade(), buttons.upgrade()) else {
+                return glib::Propagation::Proceed;
+            };
+            let forward = gtk::DirectionType::TabForward;
+            let scroll = list.ancestor(gtk::ScrolledWindow::static_type());
+            let next = scroll.and_then(|scroll| scroll.next_sibling());
+            let moved = match key {
+                gdk::Key::Tab => {
+                    next.is_some_and(|next| next.child_focus(forward))
+                        || buttons.child_focus(forward)
+                }
+                gdk::Key::ISO_Left_Tab => main.as_ref().is_some_and(|main| main.grab_focus()),
+                _ => false,
+            };
+            if moved { glib::Propagation::Stop } else { glib::Propagation::Proceed }
+        });
+        list.add_controller(keys);
+    }
+
     /// Lets Escape's button have the focus, for questions that need a careful look.
     pub fn focus_safe(&mut self) {
         self.focus = self.safe.clone().map(Cast::upcast);

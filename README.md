@@ -26,7 +26,7 @@ cargo run --release -p ferro-console
 
 Release builds are made to be small: about 2.9 MB for each app. The settings for that are in `Cargo.toml` and `.cargo/config.toml`.
 
-The keys are the same in both:
+Both apps start with the same keys:
 
 | Key | Action |
 | --- | --- |
@@ -44,6 +44,16 @@ The keys are the same in both:
 | Ctrl+L, Ctrl+H | Type a path, show hidden files |
 
 In the console app Alt+Enter puts the selected names into the command, and Alt+P and Alt+N bring back earlier commands. Commands have the whole terminal, so `vim` and `top` work.
+
+### Your own keys
+
+Press F9, S, Y to change keys: choose a command, press Enter, then press the new key. F9 itself never changes, so the menus always work. Both apps share the keys. They are in `~/.config/ferro/settings.toml`, where a command can also have several:
+
+```toml
+[keys]
+copy = ["F5", "Ctrl+D"]
+swap = []
+```
 
 ## Servers
 

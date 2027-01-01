@@ -8,6 +8,8 @@ use ferro_core::Answer;
 use ferro_remote::Place;
 use serde::{Deserialize, Serialize};
 
+use crate::bindings::ChangedKeys;
+
 /// What happens with a name that is in use.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -45,6 +47,9 @@ pub struct Options {
     /// The folders of the last time, left and right.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub folders: Vec<PathBuf>,
+    /// The keys that are not the default ones.
+    #[serde(skip_serializing_if = "ChangedKeys::is_empty")]
+    pub keys: ChangedKeys,
 }
 
 impl Default for Options {
@@ -65,6 +70,7 @@ impl Default for Options {
             key_bar: true,
             stacked: false,
             folders: Vec::new(),
+            keys: ChangedKeys::new(),
         }
     }
 }
@@ -89,7 +95,6 @@ impl Options {
         }
     }
 
-    /// Reads the file. A missing file means the default values.
     /// The folder that a panel shows first: the given one, the one of last time, or home.
     pub fn start_folder(&self, index: usize, given: &[PathBuf]) -> PathBuf {
         let last = || {
@@ -109,6 +114,7 @@ impl Options {
         }
     }
 
+    /// Reads the file. A missing file means the default values.
     pub fn load(path: &Path) -> Result<Self, String> {
         match std::fs::read_to_string(path) {
             Ok(text) => toml::from_str(&text).map_err(|e| e.message().to_string()),
@@ -157,6 +163,7 @@ mod tests {
             conflict: Conflict::KeepBoth,
             dark: true,
             folders: vec!["/srv".into(), "/home".into()],
+            keys: ChangedKeys::from([("copy".into(), vec!["Ctrl+D".into()])]),
             ..Options::default()
         };
         options.save(&path).unwrap();

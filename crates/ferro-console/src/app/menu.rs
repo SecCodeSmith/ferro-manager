@@ -1,12 +1,12 @@
 //! The row of menus. The names and letters are those of the desktop app.
 
 use ferro_common::about::{self, Page};
-use ferro_common::menu::{MENUS, OTHER_KEYS, key_name, letter};
+use ferro_common::menu::{MENUS, OTHER_KEYS, letter};
 use ratatui::crossterm::event::{KeyCode, KeyEvent};
 
 use super::{App, Outside};
 use crate::dialog::{Dialog, moved};
-use crate::panel::Sort;
+use crate::panel::{Panel, Sort};
 use ferro_common::ask::Look;
 
 /// The menu that is open.
@@ -30,7 +30,7 @@ pub struct Row {
     pub usable: bool,
     /// Whether a line separates it from the entry above.
     pub line: bool,
-    action: String,
+    command: String,
 }
 
 /// Terminals have no such key, or use it for something else.
@@ -48,13 +48,13 @@ impl App {
         let (_, _, sections, panel) = MENUS[menu];
         let mut rows = Vec::new();
         for (index, entries) in sections.iter().enumerate() {
-            for (position, (name, action, key)) in entries.iter().enumerate() {
+            for (position, (name, command)) in entries.iter().enumerate() {
                 // A command has the terminal for itself, so Ctrl+C reaches it directly.
-                if *action == "stop" {
+                if *command == "stop" {
                     continue;
                 }
                 let shown = panel.map(|panel| &self.panels[panel]);
-                let on = match (*action, shown) {
+                let on = match (*command, shown) {
                     ("sort::Name", Some(panel)) => panel.sort == Sort::Name,
                     ("sort::Size", Some(panel)) => panel.sort == Sort::Size,
                     ("sort::Modified", Some(panel)) => panel.sort == Sort::Modified,
@@ -63,14 +63,17 @@ impl App {
                     _ => false,
                 };
                 let usable =
-                    *action != "disconnect" || shown.is_some_and(|panel| !panel.place.is_local());
+                    *command != "disconnect" || shown.is_some_and(|panel| !panel.place.is_local());
+                // Both panels have the same commands, and a key works for the active one.
+                let key = self.bindings.first_key(command).filter(|_| panel.is_none());
+                let key = key.map(ToString::to_string).unwrap_or_default();
                 rows.push(Row {
                     name: name.to_string(),
-                    key: key_name(key),
+                    key,
                     on,
                     usable,
                     line: position == 0 && index > 0,
-                    action: action.to_string(),
+                    command: command.to_string(),
                 });
             }
             if panel.is_some() && index == 0 {
@@ -83,7 +86,7 @@ impl App {
                         on: false,
                         usable: true,
                         line: number == 1,
-                        action: format!("saved::{}", profile.name),
+                        command: format!("saved::{}", profile.name),
                     });
                 }
             }
@@ -137,12 +140,12 @@ impl App {
         self.menu = None;
         // The entries of a panel make it the active one first.
         self.active = panel.unwrap_or(self.active);
-        self.run_action(&row.action);
+        self.run_command(&row.command);
     }
 
-    fn run_action(&mut self, action: &str) {
+    pub(super) fn run_command(&mut self, command: &str) {
         let (sort, reverse) = (self.active_panel().sort, self.active_panel().reverse);
-        match action {
+        match command {
             "link" => self.show_address_form(),
             "disconnect" => self.disconnect_shown(),
             "sort::Name" => self.active_panel().sort_by(Sort::Name, reverse),
@@ -177,10 +180,19 @@ impl App {
             "confirmation" => self.show_confirmation(),
             "colours" => self.show_colours(),
             "keys" => self.show_all_keys(),
+            "change-keys" => self.show_bindings(""),
+            "up" => self.active_panel().go_up(),
+            "back" => self.active_panel().go_back(),
+            "forward" => self.active_panel().go_forward(),
+            "refresh-both" => self.panels.iter_mut().for_each(Panel::refresh),
+            "places-left" => self.show_places(0),
+            "places-right" => self.show_places(1),
+            // Here the command itself gets Ctrl+C, so there is nothing to stop.
+            "stop" => {}
             "about" => self.show_about(Page::Notes),
             saved => match saved.strip_prefix("saved::") {
                 Some(name) => self.open_saved(name),
-                None => debug_assert!(false, "unknown action {saved}"),
+                None => debug_assert!(false, "unknown command {saved}"),
             },
         }
     }
@@ -190,16 +202,18 @@ impl App {
             let changed = OTHER_THAN_DESKTOP.iter().find(|(desktop, _)| desktop == key);
             (changed.map_or(*key, |(_, here)| here).to_string(), name.to_string())
         });
-        let entries = MENUS.iter().flat_map(|menu| menu.2.iter().copied().flatten());
-        let entries = entries.filter(|(_, action, key)| !key.is_empty() && *action != "stop");
-        let entries = entries.map(|(name, _, key)| (key_name(key), name.replace(['_', '…'], "")));
+        let changeable = self.bindings.all().iter();
+        let changeable = changeable.filter(|b| b.can_change() && !b.keys.is_empty());
+        let entries = changeable.map(|b| (b.describe_keys(), b.name.clone()));
         let rows: Vec<_> = other.chain(entries).collect();
         let text = "If the terminal keeps a key for itself, use the menus with F9.";
         let dialog = Dialog::new("Keys", text).table(rows);
         // The arrow keys scroll at once, and Enter still closes.
         let dialog = dialog.close("Close", Look::Main);
         let about = |app: &mut App, _| app.show_about(Page::Notes);
-        self.show_dialog(dialog.button("About Ferro", Look::Plain, about).start());
+        let dialog = dialog.button("About Ferro", Look::Plain, about);
+        let change = |app: &mut App, _| app.show_bindings("");
+        self.show_dialog(dialog.button("Change keys", Look::Plain, change).start());
     }
 
     /// Version, and the release notes or the licence.

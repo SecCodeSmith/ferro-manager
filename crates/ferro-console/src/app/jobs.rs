@@ -236,7 +236,9 @@ impl App {
         let undo = id.is_some() && about.kind.can_undo() && report.done() > 0;
         let text =
             format::describe_ended_job(about.kind, &about.what, about.target.as_deref(), &report);
-        self.show_note(&if undo { format!("{text} Ctrl+Z undoes it.") } else { text });
+        let key = self.bindings.first_key("undo").filter(|_| undo);
+        let hint = key.map(|key| format!(" {key} undoes it.")).unwrap_or_default();
+        self.show_note(&format!("{text}{hint}"));
         if report.failed() > 0 {
             self.show_failures(&report);
         }

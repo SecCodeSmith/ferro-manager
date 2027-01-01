@@ -1,5 +1,6 @@
 //! The main window.
 
+mod bindings;
 mod closing;
 mod command;
 mod connections;
@@ -15,6 +16,7 @@ use std::rc::{Rc, Weak};
 use std::sync::Arc;
 use std::time::Duration;
 
+use ferro_common::bindings::Bindings;
 use ferro_common::work::{About, ServerCopy};
 use ferro_core::{
     Config, Engine, Error, Interrupted, Job, JobKind, Options as JobOptions, Outcome, Plan, Report,
@@ -51,6 +53,7 @@ struct App {
     connections: RefCell<Vec<Arc<Connection>>>,
     settings: Settings,
     keys: Keys,
+    bindings: RefCell<Bindings>,
     /// Tells about new disks only as long as it is kept.
     disks: RefCell<Option<gio::VolumeMonitor>>,
 }
@@ -125,6 +128,7 @@ pub fn open(app: &gtk::Application, folders: &[PathBuf]) {
         connections: RefCell::default(),
         settings: Settings::new(&glib::user_config_dir().join("ferro")),
         keys: Keys::new(home.join(".ssh")),
+        bindings: RefCell::default(),
         disks: RefCell::default(),
     });
     window.set_titlebar(Some(&this.build_header()));
@@ -134,13 +138,13 @@ pub fn open(app: &gtk::Application, folders: &[PathBuf]) {
     page.append(&this.jobs.list);
     page.append(&this.note.root);
     page.append(&this.command.row);
-    this.fill_key_bar();
     page.append(&this.key_bar);
     this.connect_signals();
     this.apply_options();
     window.present();
     this.activate_panel(0);
     this.panels[0].focus();
+    this.load_bindings();
     this.recover_jobs();
     if let Some(reason) = damaged {
         let file = format::folder(&this.options_file);
@@ -162,53 +166,63 @@ fn weak_call(app: &Rc<App>, call: impl Fn(&Rc<App>) + 'static) -> impl Fn() + 's
 impl App {
     fn build_header(self: &Rc<Self>) -> gtk::HeaderBar {
         let bar = gtk::HeaderBar::new();
-        let button = |icon: &str, tip: &str, call: fn(&Rc<App>)| {
+        let button = |icon: &str, tip: &'static str, command: &'static str| {
             let button = gtk::Button::builder().icon_name(icon).tooltip_text(tip).build();
             button.set_focusable(false);
-            let call = weak_call(self, call);
+            let call = weak_call(self, move |app| app.run_command(command));
             button.connect_clicked(move |_| call());
+            // The key can change, so it is looked up each time.
+            let weak = Rc::downgrade(self);
+            button.connect_query_tooltip(move |_, _, _, _, tooltip| {
+                let key = weak.upgrade().and_then(|app| app.first_key(command));
+                tooltip.set_text(Some(&key.map_or(tip.into(), |key| format!("{tip} ({key})"))));
+                true
+            });
             button
         };
-        bar.pack_start(&button("go-previous-symbolic", "Back (Alt+Left)", |a| {
-            a.active_panel().go_back()
-        }));
-        let forward = |a: &Rc<App>| a.active_panel().go_forward();
-        bar.pack_start(&button("go-next-symbolic", "Forward (Alt+Right)", forward));
-        bar.pack_start(&button("go-up-symbolic", "Up (Backspace)", |a| a.active_panel().go_up()));
-        bar.pack_end(&button("weather-clear-night-symbolic", "Dark or light", |a| {
-            a.change_options(|options| options.dark = !options.dark);
-        }));
-        let hidden = "Hidden files (Ctrl+H)";
-        bar.pack_end(&button("view-reveal-symbolic", hidden, App::toggle_hidden));
-        bar.pack_end(&button(
-            "document-open-recent-symbolic",
-            "History (Ctrl+J)",
-            App::show_history,
-        ));
+        bar.pack_start(&button("go-previous-symbolic", "Back", "back"));
+        bar.pack_start(&button("go-next-symbolic", "Forward", "forward"));
+        bar.pack_start(&button("go-up-symbolic", "Up", "up"));
+        bar.pack_end(&button("weather-clear-night-symbolic", "Dark or light", "dark"));
+        bar.pack_end(&button("view-reveal-symbolic", "Hidden files", "hidden"));
+        bar.pack_end(&button("document-open-recent-symbolic", "History", "history"));
         bar
     }
 
+    /// The first key of a command as a text.
+    fn first_key(&self, command: &str) -> Option<String> {
+        self.bindings.borrow().first_key(command).map(ToString::to_string)
+    }
+
+    /// Fills the row of buttons at the bottom with the keys as they are now.
     fn fill_key_bar(self: &Rc<Self>) {
         let bar = &self.key_bar;
         bar.add_css_class("commands");
         bar.set_homogeneous(true);
-        let commands: [(&str, &str, Command); 8] = [
-            ("F1", "Help", App::show_all_keys),
-            ("F5", "Copy", |app| app.request_transfer(false)),
-            ("F6", "Move", |app| app.request_transfer(true)),
-            ("F8", "Trash", App::request_trash),
-            ("Shift+Del", "Delete", App::request_delete),
-            ("Ctrl+Z", "Undo", App::undo_last_job),
-            ("F9", "Menus", |app| app.toggle_menu()),
-            ("F10", "Exit", |app| app.window.close()),
+        while let Some(button) = bar.first_child() {
+            bar.remove(&button);
+        }
+        let commands = [
+            ("keys", "Help"),
+            ("copy", "Copy"),
+            ("move", "Move"),
+            ("trash", "Trash"),
+            ("delete", "Delete"),
+            ("undo", "Undo"),
+            ("menus", "Menus"),
+            ("exit", "Exit"),
         ];
-        for (key, name, call) in commands {
+        for (command, name) in commands {
             let text = gtk::Box::new(gtk::Orientation::Horizontal, 8);
             text.set_halign(gtk::Align::Center);
-            text.append(&gtk::Label::builder().label(key).css_classes(["key"]).build());
+            let key = if command == "menus" { Some("F9".into()) } else { self.first_key(command) };
+            if let Some(key) = key {
+                let key = key.replace("Delete", "Del");
+                text.append(&gtk::Label::builder().label(key).css_classes(["key"]).build());
+            }
             text.append(&gtk::Label::new(Some(name)));
             let button = gtk::Button::builder().child(&text).focusable(false).build();
-            let call = weak_call(self, call);
+            let call = weak_call(self, move |app| app.run_command(command));
             button.connect_clicked(move |_| call());
             bar.append(&button);
         }

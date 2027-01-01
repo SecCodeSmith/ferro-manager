@@ -93,6 +93,7 @@ pub(super) fn choose(sheet: &mut Sheet, list: &gtk::ListBox, index: usize) {
         list.select_row(Some(&row));
         sheet.focus_on(&row);
     }
+    sheet.leave_list_with_tab(list);
 }
 
 /// The key file as a choice, for a form.

@@ -6,6 +6,7 @@ mod panel;
 mod theme;
 
 use ferro_common::ask::Look;
+use ferro_common::bindings::Chord;
 use ferro_common::menu::{MENUS, letter};
 use ferro_common::{ask, format};
 use ferro_core::Phase;
@@ -70,7 +71,7 @@ pub fn draw(frame: &mut Frame, app: &mut App, exact: bool) {
     pen.draw_command_line(app, line);
     pen.colours = theme.menus;
     if app.options.key_bar {
-        pen.draw_key_bar(keys, colours);
+        pen.draw_key_bar(app, keys, colours);
     }
     let buttons = pen.draw_menu_row(app, menus);
     if app.menu.is_some() {
@@ -197,12 +198,17 @@ impl Pen<'_, '_> {
     }
 
     /// F1 to F10 in ten equal parts. A key without a job has no name.
-    fn draw_key_bar(&mut self, area: Rect, around: Colours) {
-        const KEYS: [&str; 10] = ["Help", "", "", "", "Copy", "Move", "", "Trash", "Menus", "Exit"];
+    fn draw_key_bar(&mut self, app: &App, area: Rect, around: Colours) {
+        const COUNT: usize = 10;
         let c = self.colours;
         let columns = usize::from(area.width);
-        for (index, name) in KEYS.into_iter().enumerate() {
-            let [x, end] = [index, index + 1].map(|index| (index * columns / KEYS.len()) as u16);
+        for index in 0..COUNT {
+            let key = Chord::new(&format!("F{}", index + 1), false, false, false);
+            let name = match index {
+                8 => "Menus",
+                _ => key.and_then(|key| app.bindings.short_name(&key)).unwrap_or(""),
+            };
+            let [x, end] = [index, index + 1].map(|index| (index * columns / COUNT) as u16);
             let place = Rect { x: area.x + x, width: end - x, ..area };
             let number = format!("{:>2}", index + 1);
             let room = usize::from(place.width).saturating_sub(3);

@@ -26,7 +26,7 @@ None. The default values keep the behaviour that Ferro had before.
 
 - Turning off the question before a permanent delete.
 - Replacing files without a question.
-- Own keys, colour themes and other columns.
+- Colour themes and other columns.
 
 ## Impact
 

@@ -7,14 +7,26 @@ use gtk::prelude::*;
 use gtk::{gdk, gio, glib, pango};
 
 use ferro_common::about::{self, Page};
+use ferro_common::bindings::Bindings;
 use ferro_common::menu::{MENUS, OTHER_KEYS};
 
+use super::bindings::format_accelerator;
 use super::{App, Command, weak_call};
 use crate::sheet::{Look, Sheet};
+
+/// The name of the action for a command. Commands for a panel exist once for each panel.
+fn action_name(command: &str, panel: Option<usize>) -> String {
+    match (panel, command.split_once("::")) {
+        (Some(panel), Some((name, value))) => format!("{name}-{panel}::{value}"),
+        (Some(panel), None) => format!("{command}-{panel}"),
+        (None, _) => command.to_string(),
+    }
+}
 
 pub(super) struct Menus {
     pub row: gtk::Box,
     buttons: Vec<gtk::MenuButton>,
+    models: Vec<gio::Menu>,
     /// The entries for the saved connections, left and right.
     saved: [gio::Menu; 2],
     names: RefCell<Vec<String>>,
@@ -28,27 +40,9 @@ impl Menus {
         row.add_css_class("menu-row");
         let saved = [gio::Menu::new(), gio::Menu::new()];
         let mut buttons = Vec::new();
-        for (letter, rest, sections, panel) in MENUS {
+        let mut models = Vec::new();
+        for (letter, rest, _, _) in MENUS {
             let menu = gio::Menu::new();
-            for (index, entries) in sections.iter().enumerate() {
-                let section = gio::Menu::new();
-                for (label, action, key) in *entries {
-                    let action = match (panel, action.split_once("::")) {
-                        (Some(panel), Some((name, value))) => format!("{name}-{panel}::{value}"),
-                        (Some(panel), None) => format!("{action}-{panel}"),
-                        (None, _) => action.to_string(),
-                    };
-                    let item = gio::MenuItem::new(Some(label), Some(&format!("win.{action}")));
-                    if !key.is_empty() {
-                        item.set_attribute_value("accel", Some(&key.to_variant()));
-                    }
-                    section.append_item(&item);
-                }
-                menu.append_section(None, &section);
-                if let (Some(panel), 0) = (panel, index) {
-                    menu.append_section(None, &saved[panel]);
-                }
-            }
             let text = gtk::Box::new(gtk::Orientation::Horizontal, 0);
             text.append(&gtk::Label::builder().label(letter).css_classes(["letter"]).build());
             text.append(&gtk::Label::new(Some(rest)));
@@ -64,10 +58,35 @@ impl Menus {
             }
             row.append(&button);
             buttons.push(button);
+            models.push(menu);
         }
         let hint = gtk::Label::builder().label("F9").css_classes(["key"]).hexpand(true);
         row.append(&hint.halign(gtk::Align::End).build());
-        Self { row, buttons, saved, names: RefCell::default(), choosing: Cell::new(false) }
+        Self { row, buttons, models, saved, names: RefCell::default(), choosing: Cell::new(false) }
+    }
+
+    /// Writes the entries with the keys as they are now.
+    pub fn fill(&self, bindings: &Bindings) {
+        for (menu, (_, _, sections, panel)) in self.models.iter().zip(MENUS) {
+            menu.remove_all();
+            for (index, entries) in sections.iter().enumerate() {
+                let section = gio::Menu::new();
+                for (label, command) in *entries {
+                    let action = format!("win.{}", action_name(command, panel));
+                    let item = gio::MenuItem::new(Some(label), Some(&action));
+                    // Both panels have the same commands, and a key works for the active one.
+                    let key = bindings.first_key(command).filter(|_| panel.is_none());
+                    if let Some(key) = key.and_then(format_accelerator) {
+                        item.set_attribute_value("accel", Some(&key.to_variant()));
+                    }
+                    section.append_item(&item);
+                }
+                menu.append_section(None, &section);
+                if let (Some(panel), 0) = (panel, index) {
+                    menu.append_section(None, &self.saved[panel]);
+                }
+            }
+        }
     }
 
     pub fn is_open(&self) -> bool {
@@ -200,6 +219,36 @@ impl App {
         self.window.add_action(&action);
     }
 
+    /// Does what a key or a button stands for.
+    pub(super) fn run_command(self: &Rc<Self>, command: &str) {
+        match command {
+            "menus" => self.toggle_menu(),
+            "dark" => self.change_options(|options| options.dark = !options.dark),
+            "up" => self.active_panel().go_up(),
+            "back" => self.active_panel().go_back(),
+            "forward" => self.active_panel().go_forward(),
+            "refresh-both" => self.panels.iter().for_each(|panel| panel.refresh()),
+            "places-left" | "places-right" => {
+                self.activate_panel(usize::from(command == "places-right"));
+                self.active_panel().open_places();
+            }
+            _ => self.run_menu_command(command),
+        }
+    }
+
+    /// Does the same as an entry of the menus. A command for a panel works on the active one.
+    fn run_menu_command(&self, command: &str) {
+        self.update_menu();
+        let is_entry = |entry: &ferro_common::menu::Entry| entry.1 == command;
+        let of_panel = MENUS[0].2.iter().copied().flatten().any(is_entry);
+        let action = action_name(command, of_panel.then(|| self.active.get()));
+        let (name, value) = match action.split_once("::") {
+            Some((name, value)) => (name, Some(value.to_variant())),
+            None => (action.as_str(), None),
+        };
+        gio::prelude::ActionGroupExt::activate_action(&self.window, name, value.as_ref());
+    }
+
     pub(super) fn connect_menu(self: &Rc<Self>) {
         let actions: [(&str, Command); 24] = [
             ("copy", |app| app.request_transfer(false)),
@@ -231,6 +280,7 @@ impl App {
             self.add_action(name, None, call);
         }
         self.add_action("keys", None, App::show_all_keys);
+        self.add_action("change-keys", None, |app| app.show_bindings("", ""));
         self.add_action("about", None, |app| app.show_about(Page::Notes));
         self.add_action("hidden", Some(false.to_variant()), App::toggle_hidden);
 
@@ -382,16 +432,9 @@ impl App {
         let grid = gtk::Grid::builder().row_spacing(5).column_spacing(24).build();
         let mut rows: Vec<(String, String)> =
             OTHER_KEYS.iter().map(|(key, name)| (key.to_string(), name.to_string())).collect();
-        for (_, _, sections, _) in MENUS {
-            for (name, _, key) in
-                sections.iter().copied().flatten().filter(|entry| !entry.2.is_empty())
-            {
-                if let Some((key, state)) = gtk::accelerator_parse(*key) {
-                    let name = name.replace(['_', '…'], "");
-                    rows.push((gtk::accelerator_get_label(key, state).into(), name));
-                }
-            }
-        }
+        let bindings = self.bindings.borrow();
+        let with_key = bindings.all().iter().filter(|binding| !binding.keys.is_empty());
+        rows.extend(with_key.map(|binding| (binding.describe_keys(), binding.name.clone())));
         let half = rows.len().div_ceil(2);
         for (index, (key, name)) in rows.iter().enumerate() {
             let (column, line) = ((index / half * 2) as i32, (index % half) as i32);
@@ -405,6 +448,8 @@ impl App {
         sheet.button(&self.sheets, "Close", Look::Main, || {});
         let about = weak_call(self, |app| app.show_about(Page::Notes));
         sheet.button(&self.sheets, "About Ferro", Look::Plain, about);
+        let change = weak_call(self, |app| app.show_bindings("", ""));
+        sheet.button(&self.sheets, "Change keys", Look::Plain, change);
         self.sheets.show(sheet);
     }
 

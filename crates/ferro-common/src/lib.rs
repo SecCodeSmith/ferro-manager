@@ -3,6 +3,7 @@
 
 pub mod about;
 pub mod ask;
+pub mod bindings;
 pub mod format;
 pub mod list;
 pub mod menu;

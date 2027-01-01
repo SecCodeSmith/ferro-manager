@@ -171,7 +171,7 @@ fn run_command(line: &str, folder: &Path) -> Option<String> {
     }
     // Without output, or after a program with its own screen, there is nothing to read.
     if problem.is_some() || before.is_none() || position() != before {
-        wait_for_key("Press a key to go back to Ferro. Ctrl+O shows this again.");
+        wait_for_key("Press a key to go back to Ferro. The menu Panels shows this again.");
     }
     problem.map(|problem| format!("{line} {problem}."))
 }

@@ -4,6 +4,7 @@ use std::path::PathBuf;
 use std::rc::Rc;
 
 use ferro_common::ask::Look;
+use ferro_common::bindings::Chord;
 use ratatui::crossterm::event::{KeyCode, KeyEvent};
 
 use crate::app::App;
@@ -11,6 +12,8 @@ use crate::input::Input;
 
 /// What a button does. It gets the closed dialog, to read the fields or to show it again.
 type Call = Rc<dyn Fn(&mut App, Dialog)>;
+/// What a key does in a dialog that waits for one.
+type KeyCall = Rc<dyn Fn(&mut App, Dialog, Chord)>;
 
 pub struct Button {
     pub name: String,
@@ -62,6 +65,7 @@ pub struct Dialog {
     pub buttons: Vec<Button>,
     /// Fields first, then buttons.
     pub focus: usize,
+    capture: Option<KeyCall>,
 }
 
 impl Dialog {
@@ -74,6 +78,7 @@ impl Dialog {
             fields: Vec::new(),
             buttons: Vec::new(),
             focus: 0,
+            capture: None,
         }
     }
 
@@ -131,6 +136,16 @@ impl Dialog {
     ) -> Self {
         self.buttons.push(Button { name: name.into(), look, call: Rc::new(call) });
         self
+    }
+
+    /// Takes the next key that does not move in the dialog.
+    pub fn capture(self, call: impl Fn(&mut App, Dialog, Chord) + 'static) -> Self {
+        Self { capture: Some(Rc::new(call)), ..self }
+    }
+
+    /// What the dialog does with this key, if it waits for one.
+    pub fn captured(&self, key: &Chord) -> Option<KeyCall> {
+        self.capture.clone().filter(|_| !key.moves_in_window())
     }
 
     /// A button that only closes the dialog.

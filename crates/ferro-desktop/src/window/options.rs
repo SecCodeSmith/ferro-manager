@@ -127,7 +127,7 @@ impl App {
 
     pub(super) fn show_file_list(self: &Rc<Self>) {
         let fields: [(&str, Field); 4] = [
-            ("Show hidden files (Ctrl+H)", |o| &mut o.hidden_files),
+            ("Show hidden files", |o| &mut o.hidden_files),
             ("Folders before files", |o| &mut o.folders_first),
             ("Show the time of the last change", |o| &mut o.show_time),
             ("Insert selects and moves down", |o| &mut o.insert_moves_down),
@@ -137,9 +137,9 @@ impl App {
 
     pub(super) fn show_confirmation(self: &Rc<Self>) {
         let fields: [(&str, Field); 4] = [
-            ("Copy (F5)", |o| &mut o.confirm_copy),
-            ("Move (F6)", |o| &mut o.confirm_move),
-            ("Move to trash (F8)", |o| &mut o.confirm_trash),
+            ("Copy", |o| &mut o.confirm_copy),
+            ("Move", |o| &mut o.confirm_move),
+            ("Move to trash", |o| &mut o.confirm_trash),
             ("Close Ferro", |o| &mut o.confirm_exit),
         ];
         let text = "Ferro always asks before it deletes permanently. It should also ask before:";
