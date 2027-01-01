@@ -540,10 +540,10 @@ fn run_editor(test: &mut Test) {
     test.settle();
 }
 
-/// An editor that replaces this text, or the whole file on Windows.
+/// An editor that replaces this text, or the whole file with a line on Windows.
 fn replacing(old: &str, new: &str) -> String {
     match cfg!(windows) {
-        true => format!("echo x| set /p x={new}>"),
+        true => format!("echo {new}>"),
         false => format!("sed -i s/{old}/{new}/"),
     }
 }
@@ -596,7 +596,7 @@ fn edit_on_server() {
     open(&mut test, &replacing("old", "new"));
     run_editor(&mut test);
     assert_eq!(test.app.note(), Some("Saved a.conf on Test."));
-    assert_eq!(fs::read_to_string(server.path("home/a.conf")).unwrap(), "new");
+    assert_eq!(fs::read_to_string(server.path("home/a.conf")).unwrap().trim_end(), "new");
     assert_eq!(copies(&test), 0);
 
     open(&mut test, &replacing("new", "mine"));
@@ -606,7 +606,7 @@ fn edit_on_server() {
     test.keys(&[KeyCode::Enter]);
     assert_eq!(test.app.note(), Some("Saved a (2).conf on Test."));
     assert_eq!(fs::read_to_string(server.path("home/a.conf")).unwrap(), "from somebody else");
-    assert_eq!(fs::read_to_string(server.path("home/a (2).conf")).unwrap(), "mine");
+    assert_eq!(fs::read_to_string(server.path("home/a (2).conf")).unwrap().trim_end(), "mine");
 
     open(&mut test, "echo more >>");
     fs::write(server.path("home/a.conf"), "again").unwrap();
@@ -635,7 +635,7 @@ fn lost_while_editing() {
     test.app.use_connection(server.open());
     test.settle();
     assert_eq!(test.app.note(), Some("Saved a.conf on Test."));
-    assert_eq!(fs::read_to_string(server.path("home/a.conf")).unwrap(), "mine");
+    assert_eq!(fs::read_to_string(server.path("home/a.conf")).unwrap().trim_end(), "mine");
 }
 
 /// Scenario: Move to a server and back
