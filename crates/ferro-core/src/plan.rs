@@ -1,5 +1,6 @@
 //! Planning: everything a job will do, found out without changing a file.
 
+use std::collections::{HashMap, HashSet};
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -24,7 +25,7 @@ pub enum JobKind {
     Restore = 5,
     /// Reverse an earlier job.
     Undo = 6,
-    /// Give one item another name in the same folder.
+    /// Give items other names in the same folder.
     Rename = 7,
     /// Create an empty folder.
     NewFolder = 8,
@@ -73,6 +74,14 @@ pub enum Request {
         source: PathBuf,
         /// The new name.
         name: OsString,
+    },
+    /// Give several items of one folder other names, in one job. A name in use is an error, and
+    /// so are names that [`order_renames`] refuses.
+    RenameMany {
+        /// The folder of the items.
+        folder: PathBuf,
+        /// The old and the new names.
+        names: Vec<(OsString, OsString)>,
     },
     /// Create an empty folder. A name in use is an error.
     NewFolder {
@@ -443,6 +452,7 @@ pub(crate) fn plan(request: Request) -> Result<Plan, Error> {
             Ok(builder.finish(JobKind::Restore))
         }
         Request::Rename { source, name } => plan_rename(builder, &source, &name),
+        Request::RenameMany { folder, names } => plan_rename_many(builder, &folder, &names),
         Request::NewFolder { parent, name } => plan_new_folder(builder, &parent, &name),
     }
 }
@@ -476,6 +486,76 @@ fn plan_rename(mut builder: Builder, source: &Path, name: &OsStr) -> Result<Plan
     check_removable(&mut builder, &source);
     builder.add_item(Item::new(Action::Rename, source, Some(target.clone()), ident), None);
     Ok(Plan { target: Some(target), ..builder.finish(JobKind::Rename) })
+}
+
+/// Checks new names for items of one folder, and returns the order of the work: an item leaves its
+/// name before another one takes it. Items that keep their name are left out. `others` are the
+/// known names in the folder. Nothing is read from the disk.
+pub fn order_renames(
+    names: &[(OsString, OsString)],
+    others: &mut dyn Iterator<Item = &OsStr>,
+) -> Result<Vec<usize>, Error> {
+    let changed = || names.iter().enumerate().filter(|(_, (old, new))| old != new);
+    let (mut leaving, mut taken) = (HashMap::new(), HashMap::new());
+    for (index, (old, new)) in changed() {
+        check_name(new)?;
+        // An old name that is a path would lead out of the folder.
+        if Path::new(old).file_name() != Some(old) {
+            return Err(Error::BadName(old.clone()));
+        }
+        leaving.insert(sys::fold_name(old), index);
+        if taken.insert(sys::fold_name(new), index).is_some() {
+            return Err(Error::SameNewName(new.clone()));
+        }
+    }
+    for other in others {
+        let other = sys::fold_name(other);
+        if let Some(index) = taken.get(&other).filter(|_| !leaving.contains_key(&other)) {
+            return Err(Error::NameInUse(names[*index].1.clone()));
+        }
+    }
+
+    // Every name is taken only once, so a way along the names is a line or a full circle.
+    let mut order = Vec::with_capacity(taken.len());
+    let mut seen = vec![false; names.len()];
+    for (first, _) in changed() {
+        let (start, mut at) = (order.len(), Some(first));
+        while let Some(index) = at.filter(|index| !seen[*index]) {
+            seen[index] = true;
+            order.push(index);
+            let next = leaving.get(&sys::fold_name(&names[index].1)).copied();
+            // Only the case of its own name changes.
+            at = next.filter(|next| *next != index);
+        }
+        if at == Some(first) && order.len() > start {
+            return Err(Error::NamesInCircle(names[first].0.clone()));
+        }
+        order[start..].reverse();
+    }
+    Ok(order)
+}
+
+fn plan_rename_many(
+    mut builder: Builder,
+    folder: &Path,
+    names: &[(OsString, OsString)],
+) -> Result<Plan, Error> {
+    let folder = check_target_folder(folder)?;
+    let order = order_renames(names, &mut std::iter::empty())?;
+    let leaving: HashSet<_> = order.iter().map(|index| sys::fold_name(&names[*index].0)).collect();
+    for index in order {
+        let (old, new) = &names[index];
+        let source = folder.join(old);
+        let ident = fsx::read_ident_of_path(&source).map_err(|e| path_error(&source, e))?;
+        let target = if leaving.contains(&sys::fold_name(new)) {
+            folder.join(new)
+        } else {
+            find_unused_path(&folder, new)?
+        };
+        check_removable(&mut builder, &source);
+        builder.add_item(Item::new(Action::Rename, source, Some(target), ident), None);
+    }
+    Ok(builder.finish(JobKind::Rename))
 }
 
 fn plan_new_folder(mut builder: Builder, parent: &Path, name: &OsStr) -> Result<Plan, Error> {

@@ -59,5 +59,5 @@ Both apps SHALL have keys and menu entries for this, and put the cursor on the n
 - **THEN** the folder exists in the active panel, and the cursor is on it
 
 #### Scenario: Several items are selected
-- **WHEN** more than one item is selected and the person presses F2, F3 or F4
+- **WHEN** more than one item is selected and the person presses F3 or F4
 - **THEN** nothing happens, and Ferro says that it needs one item

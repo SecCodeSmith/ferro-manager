@@ -222,8 +222,9 @@ impl App {
     }
 
     pub(super) fn handle_job_end(self: &Rc<Self>, about: &About, report: &Report, id: Option<i64>) {
-        for panel in &self.panels {
-            panel.refresh();
+        match about.new_names(report) {
+            Some((folder, names)) => self.show_renamed(&folder, names),
+            None => self.panels.iter().for_each(|panel| panel.refresh()),
         }
         if self.closing.get() {
             return;

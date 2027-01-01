@@ -111,6 +111,8 @@ pub(crate) struct Worker {
     reasons: HashMap<usize, Reason>,
     always: HashMap<Discriminant<Question>, Answer>,
     on_conflict: Option<Answer>,
+    /// A name in use can belong to an item of the same job, so nothing may replace it.
+    renames_many: bool,
     /// Folders whose items are in work.
     open: Vec<usize>,
     /// Bytes of the current item that are part of the progress.
@@ -138,6 +140,7 @@ impl Worker {
             reasons: HashMap::new(),
             always: HashMap::new(),
             on_conflict: options.on_conflict,
+            renames_many: plan.kind == JobKind::Rename && plan.target.is_none(),
             open: Vec::new(),
             counted: 0,
             temp_made: false,
@@ -345,6 +348,9 @@ impl Worker {
     }
 
     fn decide_conflict(&mut self, index: usize, target: &Path, existing: &Ident) -> Work<Way> {
+        if self.renames_many {
+            return Err(Reason::Exists.into());
+        }
         let item = &self.items[index];
         let (source, is_dir) = (item.source.clone(), item.ident.is_dir());
         let answer = match self.on_conflict {

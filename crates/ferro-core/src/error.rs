@@ -31,6 +31,14 @@ pub enum Error {
     /// The new name belongs to another item.
     #[error("the name “{}” is already in use here", .0.display())]
     NameInUse(OsString),
+    /// Two items would get this name.
+    #[error("two items would get the name “{}”", .0.display())]
+    SameNewName(OsString),
+    /// Items would take their names from each other.
+    #[error(
+        "“{}” and another item would swap their names, so give them other names first", .0.display()
+    )]
+    NamesInCircle(OsString),
     /// An item would be copied or moved onto itself.
     #[error("{}: source and target are the same item", .0.display())]
     SameItem(PathBuf),

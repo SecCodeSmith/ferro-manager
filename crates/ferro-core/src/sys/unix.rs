@@ -296,6 +296,11 @@ pub(crate) fn is_inside_character(unit: Unit) -> bool {
     unit & 0xC0 == 0x80
 }
 
+/// Equal for two names that mean the same item here.
+pub(crate) fn fold_name(name: &OsStr) -> Vec<Unit> {
+    name_to_units(name)
+}
+
 /// Whether two paths are equal for this system.
 pub(crate) fn is_same_path(a: &Path, b: &Path) -> bool {
     a == b

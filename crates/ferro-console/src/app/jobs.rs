@@ -264,7 +264,11 @@ impl App {
     }
 
     fn handle_job_end(&mut self, running: &Running) {
-        self.panels.iter_mut().for_each(Panel::refresh);
+        let renamed = running.job.report().and_then(|report| running.about.new_names(&report));
+        match renamed {
+            Some((folder, names)) => self.show_renamed(&folder, names),
+            None => self.panels.iter_mut().for_each(Panel::refresh),
+        }
         let (about, id) = (&running.about, running.job.undo_id());
         let Some(report) = running.job.report().filter(|_| !self.closing) else { return };
         if let Outcome::Stopped(error) = &report.outcome {

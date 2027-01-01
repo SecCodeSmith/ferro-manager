@@ -30,6 +30,8 @@ enum Then {
     Top,
     /// One name, after going up.
     Name(OsString),
+    /// Items that just got these names.
+    Renamed(HashSet<OsString>),
     /// What was selected before.
     Keep,
 }
@@ -626,6 +628,15 @@ impl Panel {
         }
     }
 
+    /// Reads the folder again, and selects items that just got these names, if they are here.
+    pub fn show_renamed(self: &Rc<Self>, folder: &Place, names: HashSet<OsString>) {
+        if *folder == self.place() {
+            self.start_reading(Then::Renamed(names));
+        } else {
+            self.refresh();
+        }
+    }
+
     fn start_reading(self: &Rc<Self>, then: Then) {
         let turn = self.turn.get() + 1;
         self.turn.set(turn);
@@ -694,12 +705,13 @@ impl Panel {
                 return;
             }
         };
-        let keep: Vec<OsString> = match then {
-            Then::Top => Vec::new(),
+        let keep: HashSet<OsString> = match then {
+            Then::Top => HashSet::new(),
             Then::Name(name) => {
                 self.marking.set(false);
-                vec![name]
+                HashSet::from([name])
             }
+            Then::Renamed(names) => names,
             Then::Keep => {
                 self.selected_objects().iter().map(|object| entry_of(object).name.clone()).collect()
             }

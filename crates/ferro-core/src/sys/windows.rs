@@ -18,9 +18,9 @@ use winsafe::co;
 
 pub(crate) use super::windows_error::{Errno, describe, number_to_errno};
 pub(crate) use super::windows_path::{
-    BAD_NAME, Unit, blob_to_path, find_place_to_restore, find_real_folder, is_at_or_below,
-    is_case_change, is_inside_character, is_possible_name, is_same_path, name_to_units,
-    path_to_blob, units_to_name,
+    BAD_NAME, Unit, blob_to_path, find_place_to_restore, find_real_folder, fold_name,
+    is_at_or_below, is_case_change, is_inside_character, is_possible_name, is_same_path,
+    name_to_units, path_to_blob, units_to_name,
 };
 use super::windows_path::{add_name, split_root, to_normal, to_verbatim};
 use crate::fsx::{self, Ident, Io, Kind};

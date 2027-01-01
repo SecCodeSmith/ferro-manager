@@ -1,10 +1,12 @@
 //! Running jobs without their looks.
 
+use std::collections::HashSet;
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use ferro_core::{Answer, Event, Job, JobKind, Phase, Progress, Report, Request};
+use ferro_core::{Answer, Event, Job, JobKind, Phase, Progress, Report, Request, Status};
 use ferro_remote::{Connection, Place, Removal, Transfer};
 
 use crate::format;
@@ -25,13 +27,25 @@ impl About {
         Self { kind, what, sources: Vec::new(), target: None }
     }
 
-    /// Where the item of a rename or a new folder is now.
+    /// Where the one item of a rename or a new folder is now.
     pub fn new_path(&self) -> Option<&Path> {
         match self.kind {
             JobKind::Rename => self.target.as_deref(),
             JobKind::NewFolder => self.sources.first().map(PathBuf::as_path),
             _ => None,
         }
+    }
+
+    /// The folder and the new names after several items were renamed.
+    pub fn new_names(&self, report: &Report) -> Option<(Place, HashSet<OsString>)> {
+        if self.kind != JobKind::Rename || self.target.is_some() {
+            return None;
+        }
+        // The job knows the real folder, and the panel can show it through a link.
+        let folder = self.sources.first()?.parent()?;
+        let done = report.items.iter().filter(|item| item.status == Status::Done);
+        let names = done.filter_map(|item| Some(item.target.as_ref()?.file_name()?.to_os_string()));
+        Some((Place::local(folder), names.collect()))
     }
 }
 

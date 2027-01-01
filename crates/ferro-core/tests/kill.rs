@@ -30,6 +30,8 @@ const JOBS: &[&str] = &[
     #[cfg(windows)]
     "rename-case",
     "undo-rename",
+    "chain",
+    "undo-chain",
     "new-folder",
     "undo-new-folder",
 ];
@@ -182,6 +184,10 @@ impl Case {
         if self.job == "rename" {
             assert!(from.join("new name/small").exists() && !from.join("tree").exists());
         }
+        if self.job == "chain" {
+            assert!(from.join("single/small").exists() && from.join("other").is_file());
+            assert!(!from.join("tree").exists());
+        }
         if self.job == "rename-case" && !is_wine() {
             assert!(walk(&from).contains(&from.join("TREE")));
         }
@@ -246,6 +252,11 @@ fn child_process() {
         "move" | "move-overwrite" => Request::Move { sources, target: to },
         "rename-case" => Request::Rename { source: sources[0].clone(), name: "TREE".into() },
         "rename" => Request::Rename { source: sources[0].clone(), name: "new name".into() },
+        // The tree takes the name that the single file leaves.
+        "chain" => Request::RenameMany {
+            folder: root.join("from"),
+            names: vec![("tree".into(), "single".into()), ("single".into(), "other".into())],
+        },
         "new-folder" => Request::NewFolder { parent: root.join("from"), name: "new folder".into() },
         _ => Request::Trash(sources),
     };
@@ -266,6 +277,7 @@ fn child_process() {
 /// Scenario: Leftover temporary file
 /// Scenario: Continue the job
 /// Scenario: Recovery is interrupted
+/// Scenario: Killed while renaming several items
 #[test]
 fn killed_at_every_stop() {
     let cases = JOBS.iter().flat_map(|job| [(*job, false), (*job, true)]);

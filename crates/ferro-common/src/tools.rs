@@ -84,6 +84,13 @@ pub enum Next {
     Run(Request, Vec<PathBuf>),
     /// Files were changed: both panels read again.
     Done(String),
+    /// Items of this folder have other names: both panels read again, and the active one keeps
+    /// them selected.
+    Renamed {
+        folder: Place,
+        names: HashSet<OsString>,
+        note: String,
+    },
     /// Changes the settings and saves them.
     Change(Box<dyn FnOnce(&mut Options) + Send>, String),
 }
