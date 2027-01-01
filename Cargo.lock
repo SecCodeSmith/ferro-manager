@@ -511,7 +511,7 @@ checksum = "da7c62ceae207dd37ea5b845da6a0696c799f85e97da1ab5b7910be3c1c80223"
 
 [[package]]
 name = "ferro-bridge"
-version = "0.1.3"
+version = "0.1.4"
 dependencies = [
  "ferro-core",
  "ferro-remote",
@@ -522,7 +522,7 @@ dependencies = [
 
 [[package]]
 name = "ferro-common"
-version = "0.1.3"
+version = "0.1.4"
 dependencies = [
  "ferro-core",
  "ferro-remote",
@@ -537,7 +537,7 @@ dependencies = [
 
 [[package]]
 name = "ferro-console"
-version = "0.1.3"
+version = "0.1.4"
 dependencies = [
  "ferro-bridge",
  "ferro-common",
@@ -555,7 +555,7 @@ dependencies = [
 
 [[package]]
 name = "ferro-core"
-version = "0.1.3"
+version = "0.1.4"
 dependencies = [
  "junction",
  "rusqlite",
@@ -568,7 +568,7 @@ dependencies = [
 
 [[package]]
 name = "ferro-desktop"
-version = "0.1.3"
+version = "0.1.4"
 dependencies = [
  "ferro-bridge",
  "ferro-common",
@@ -580,7 +580,7 @@ dependencies = [
 
 [[package]]
 name = "ferro-remote"
-version = "0.1.3"
+version = "0.1.4"
 dependencies = [
  "ferro-core",
  "getrandom",
