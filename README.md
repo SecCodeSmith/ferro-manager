@@ -124,6 +124,10 @@ Both apps start with the same keys:
 
 In the console app Alt+Enter puts the selected names into the command, and Alt+P and Alt+N bring back earlier commands. Commands have the whole terminal, so `vim` and `top` work. F3 uses the program in `PAGER`, and F4 the one in `VISUAL` or `EDITOR`. In the desktop app F4 opens the text editor of your desktop.
 
+### Permissions and links
+
+F9, A, S changes permissions, owner and group of the selected items on Linux and on servers, also of everything inside a folder. Only what you set is changed. F9, A, L makes a link to an item in the folder of the other panel. Links are never followed when permissions change. Ctrl+Z cannot undo permissions.
+
 ### Your own keys
 
 Press F9, S, Y to change keys: choose a command, press Enter, then press the new key. F9 itself never changes, so the menus always work. Both apps share the keys. They are in `~/.config/ferro/settings.toml`, where a command can also have several:

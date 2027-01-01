@@ -30,6 +30,11 @@ pub fn read_free_space(folder: &Path) -> Option<u64> {
     rustix::fs::statvfs(folder).ok().map(|disk| disk.f_bavail * disk.f_frsize)
 }
 
+/// Creates a symbolic link. An item with this name is never replaced.
+pub fn create_link(target: &Path, link: &Path, _is_folder: bool) -> std::io::Result<()> {
+    std::os::unix::fs::symlink(target, link)
+}
+
 /// How the shell starts a program, if it is installed.
 pub fn find_program(name: &str) -> Option<String> {
     let folders = std::env::var_os("PATH").unwrap_or_default();
