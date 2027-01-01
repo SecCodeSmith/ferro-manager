@@ -490,6 +490,16 @@ impl Panel {
         *self.reload.borrow_mut() = Some(id);
     }
 
+    /// Reads the folder again and selects this item, if it is here.
+    pub fn show_item(self: &Rc<Self>, path: &Path) {
+        if self.place().is_local()
+            && path.parent() == Some(&self.path())
+            && let Some(name) = path.file_name()
+        {
+            self.start_reading(Then::Name(name.to_os_string()));
+        }
+    }
+
     fn start_reading(self: &Rc<Self>, then: Then) {
         let turn = self.turn.get() + 1;
         self.turn.set(turn);

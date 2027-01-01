@@ -12,6 +12,10 @@ pub type ChangedKeys = BTreeMap<String, Vec<String>>;
 const DEFAULT_KEYS: &[(&str, &[&str])] = &[
     ("copy", &["F5"]),
     ("move", &["F6"]),
+    ("rename", &["F2", "Shift+F6"]),
+    ("view", &["F3"]),
+    ("edit", &["F4"]),
+    ("new-folder", &["F7"]),
     ("trash", &["F8", "Delete"]),
     ("delete", &["Shift+Delete", "Shift+F8"]),
     ("undo", &["Ctrl+Z"]),
@@ -50,6 +54,8 @@ const SHORT_NAMES: &[(&str, &str)] = &[
     ("keys", "Help"),
     ("copy", "Copy"),
     ("move", "Move"),
+    ("rename", "Rename"),
+    ("new-folder", "Folder"),
     ("trash", "Trash"),
     ("delete", "Delete"),
     ("undo", "Undo"),
@@ -443,7 +449,7 @@ mod tests {
     #[test]
     fn reports_unusable_keys() {
         let lines = [
-            ("copy", vec!["Ctrl+D", "F7"]),
+            ("copy", vec!["Ctrl+D", "F11"]),
             ("swap", vec!["Ctrl+D", "Ctrl+Z"]),
             ("history", vec!["F9", "Ctrl+Nothing"]),
             ("stop", vec!["F2"]),
@@ -455,7 +461,7 @@ mod tests {
         let (bindings, problems) = Bindings::new(&ChangedKeys::from(lines));
         assert_eq!(problems.len(), 5, "{problems:?}");
         let found = |key| bindings.find_command(&chord(key));
-        assert_eq!((found("Ctrl+D"), found("F7")), (Some("copy"), Some("copy")));
+        assert_eq!((found("Ctrl+D"), found("F11")), (Some("copy"), Some("copy")));
         // A chosen key goes before a default one.
         assert_eq!(found("Ctrl+Z"), Some("swap"));
         assert_eq!(found("Ctrl+C"), Some("stop"));

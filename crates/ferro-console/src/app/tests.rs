@@ -379,7 +379,8 @@ fn mouse() {
     click(&mut test, menu);
     assert_eq!(test.app.menu.as_ref().unwrap().menu, 1);
     test.screen();
-    let history = place(&test, Hit::Entry(5));
+    let row = test.app.menu_rows(1).iter().position(|row| row.command == "history").unwrap();
+    let history = place(&test, Hit::Entry(row));
     click(&mut test, history);
     assert_eq!(test.title(), "History");
 }
@@ -426,4 +427,74 @@ fn keys_while_writing() {
     test.keys(&[KeyCode::Home, KeyCode::Delete]);
     assert_eq!(test.app.line.text(), "s");
     assert!(test.root.join("from/a.txt").exists());
+}
+
+/// Scenario: Rename with the keyboard
+#[test]
+fn rename() {
+    let mut test = Test::new();
+    test.on("a.txt");
+    test.keys(&[KeyCode::F(2)]);
+    assert_eq!(test.title(), "Rename a.txt");
+    // A name in use keeps the form and what was written.
+    test.keys(&[KeyCode::Home, KeyCode::Delete]);
+    test.type_text("b");
+    test.keys(&[KeyCode::Enter]);
+    assert_eq!(test.app.dialogs[0].error, "The name “b.txt” is already in use here.");
+    assert_eq!(test.app.dialogs[0].value(0), "b.txt");
+    test.keys(&[KeyCode::Home]);
+    test.type_text("z");
+    test.keys(&[KeyCode::Enter]);
+    assert_eq!((test.read("from/zb.txt"), test.read("from/b.txt")), ("new a".into(), "b".into()));
+    assert!(test.screen().contains("Renamed a.txt to zb.txt. Ctrl+Z undoes it."));
+    assert_eq!(test.app.active_panel().selected(), [test.root.join("from/zb.txt")]);
+    test.press(KeyCode::Char('z'), KeyModifiers::CONTROL);
+    assert_eq!(test.read("from/a.txt"), "new a");
+}
+
+/// Scenario: New folder with the keyboard
+#[test]
+fn new_folder() {
+    let mut test = Test::new();
+    test.keys(&[KeyCode::F(7), KeyCode::Enter]);
+    assert!(test.app.dialogs[0].error.contains("cannot be a name"));
+    test.type_text("My work");
+    test.keys(&[KeyCode::Enter]);
+    assert!(test.root.join("from/My work").is_dir());
+    assert!(test.screen().contains("Created the folder My work. Ctrl+Z undoes it."));
+    assert_eq!(test.app.active_panel().selected(), [test.root.join("from/My work")]);
+    test.press(KeyCode::Char('z'), KeyModifiers::CONTROL);
+    assert!(!test.root.join("from/My work").exists());
+}
+
+/// Scenario: Several items are selected
+#[test]
+fn one_item_only() {
+    for key in [KeyCode::F(2), KeyCode::F(3), KeyCode::F(4)] {
+        let mut test = Test::new();
+        test.on("a.txt");
+        test.keys(&[KeyCode::Insert, KeyCode::Insert, key]);
+        assert!(test.app.dialogs.is_empty() && test.app.outside.is_none());
+        assert_eq!(test.app.note(), Some(ask::ONE_ITEM));
+    }
+}
+
+/// Scenario: View in the terminal
+/// Scenario: Edit in the terminal
+#[test]
+fn view_and_edit() {
+    let mut test = Test::new();
+    fs::rename(test.root.join("from/a.txt"), test.root.join("from/a b.txt")).unwrap();
+    test.press(KeyCode::Char('r'), KeyModifiers::CONTROL);
+    test.on("a b.txt");
+    test.app.show_file(Some("my-viewer -x".into()), "");
+    let (folder, file) = (test.root.join("from"), test.root.join("from/a b.txt"));
+    let line = format!("my-viewer -x '{}'", file.display());
+    assert_eq!(test.app.take_terminal_work(), Some(Outside::Run(line, folder)));
+    test.app.show_file(None, "nothing found");
+    assert_eq!(test.app.note(), Some("nothing found"));
+    test.on("photos");
+    test.keys(&[KeyCode::F(4)]);
+    assert_eq!(test.app.take_terminal_work(), None);
+    assert_eq!(test.app.note(), Some("photos is a folder. Enter opens it."));
 }

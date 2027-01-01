@@ -211,9 +211,11 @@ impl Pen<'_, '_> {
             let [x, end] = [index, index + 1].map(|index| (index * columns / COUNT) as u16);
             let place = Rect { x: area.x + x, width: end - x, ..area };
             let number = format!("{:>2}", index + 1);
-            let room = usize::from(place.width).saturating_sub(3);
             let name_room = usize::from(place.width).saturating_sub(2);
-            let label = format!("{:<name_room$}", format!(" {}", shorten(name, room)));
+            // With 80 columns a longer name needs the gap too. The colours still part them.
+            let gap = if width(name) < name_room { " " } else { "" };
+            let label = format!("{gap}{}", shorten(name, name_room - gap.len()));
+            let label = format!("{label:<name_room$}");
             let line = vec![
                 Span::styled(number, Style::new().fg(around.ink).bg(around.chrome)),
                 Span::styled(label, Style::new().fg(c.ink).bg(c.panel)),

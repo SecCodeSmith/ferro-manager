@@ -17,7 +17,13 @@ const PANEL: &[&[Entry]] = &[
     &[("_Places…", "places"), ("_Go to folder", "go-to"), ("_Read again", "refresh")],
 ];
 const ACTIONS: &[&[Entry]] = &[
-    &[("_Copy to other panel", "copy"), ("_Move to other panel", "move")],
+    &[
+        ("_Copy to other panel", "copy"),
+        ("_Move to other panel", "move"),
+        ("_Rename…", "rename"),
+        ("_New folder…", "new-folder"),
+    ],
+    &[("_View", "view"), ("_Edit", "edit")],
     &[("Move to _trash", "trash"), ("_Delete permanently…", "delete")],
     &[("_Undo", "undo"), ("_History…", "history"), ("_Pause or cancel…", "jobs")],
     &[("E_xit", "exit")],

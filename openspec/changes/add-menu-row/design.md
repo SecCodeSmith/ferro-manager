@@ -16,4 +16,4 @@ If the pointer lies where a menu opens, the first entry stays selected until the
 
 ## Open Questions
 
-1. Should viewing (F3) and editing (F4) come next? Recommendation: **yes**, F3 first, as its own change.
+1. Should viewing (F3) and editing (F4) come next? Recommendation: **yes**, F3 first, as its own change. **Done** in `add-everyday-functions`.

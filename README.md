@@ -6,7 +6,7 @@ A light two-panel file manager for Linux, written in Rust. It has a desktop app 
 
 ![Ferro with two folders side by side](docs/ferro.png)
 
-**Status:** first version, for testing with copies of your files. Creating folders and renaming are not there yet. On servers you can look around and copy, but not move or delete.
+**Status:** first version, for testing with copies of your files. On servers you can look around and copy, but not rename, move or delete.
 
 ## Screenshots
 
@@ -18,6 +18,10 @@ A light two-panel file manager for Linux, written in Rust. It has a desktop app 
 <tr>
 <td width="50%"><a href="docs/server.png"><img src="docs/server.png" alt="A server in the right panel"></a><br><b>Servers.</b> Open them over SSH in either panel</td>
 <td width="50%"><a href="docs/keys.png"><img src="docs/keys.png" alt="The window for changing keys"></a><br><b>Your own keys</b> for every command</td>
+</tr>
+<tr>
+<td width="50%"><a href="docs/rename.png"><img src="docs/rename.png" alt="The form for a new name"></a><br><b>Rename and new folder,</b> with undo</td>
+<td width="50%"><a href="docs/view.png"><img src="docs/view.png" alt="A text file in the viewer"></a><br><b>A look into a file</b> with F3</td>
 </tr>
 <tr>
 <td width="50%"><a href="docs/dark.png"><img src="docs/dark.png" alt="The desktop app in dark colours"></a><br><b>Dark colours</b></td>
@@ -54,7 +58,10 @@ Both apps start with the same keys:
 | --- | --- |
 | Tab | Switch the panel |
 | Enter, Backspace | Open, go up |
+| F2 or Shift+F6 | Rename |
+| F3, F4 | View or edit the file |
 | F5, F6 | Copy or move to the other panel |
+| F7 | New folder |
 | F8 or Delete | Move to trash |
 | Shift+Delete | Delete permanently, after a question |
 | F9 | Menus: one letter for the menu, one for the entry. F9 L H opens an SSH address in the left panel |
@@ -65,7 +72,7 @@ Both apps start with the same keys:
 | Ctrl+Z, Ctrl+J | Undo, history |
 | Ctrl+L, Ctrl+H | Type a path, show hidden files |
 
-In the console app Alt+Enter puts the selected names into the command, and Alt+P and Alt+N bring back earlier commands. Commands have the whole terminal, so `vim` and `top` work.
+In the console app Alt+Enter puts the selected names into the command, and Alt+P and Alt+N bring back earlier commands. Commands have the whole terminal, so `vim` and `top` work. F3 uses the program in `PAGER`, and F4 the one in `VISUAL` or `EDITOR`. In the desktop app F4 opens the text editor of your desktop.
 
 ### Your own keys
 

@@ -10,7 +10,7 @@ while IFS= read -r name; do
         { echo "no test for: $name"; missing=1; }
 done < <(find openspec -path '*/specs/*' \( -path '*file-transfer*' -o -path '*file-deletion*' \
     -o -path '*job-control*' -o -path '*job-journal*' \
-    -o -path '*server-*' -o -path '*ssh-keys*' -o -path '*/settings/*' -o -path '*/command-running/*' -o -path '*/key-bindings/*' \
+    -o -path '*server-*' -o -path '*ssh-keys*' -o -path '*/settings/*' -o -path '*/command-running/*' -o -path '*/key-bindings/*' -o -path '*/item-names/*' -o -path '*/view-and-edit/*' \
     -o -path '*/specs/console-app/*' \) -name spec.md -exec \
     sed -n 's/^#### Scenario: //p' {} + | sort -u)
 [ "$count" -gt 0 ] || { echo "no scenarios found"; exit 1; }

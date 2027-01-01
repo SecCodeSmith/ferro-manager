@@ -73,6 +73,8 @@ pub fn describe_running_job(kind: JobKind, what: &str, target: Option<&Path>) ->
         JobKind::Delete => format!("Deleting {what} permanently"),
         JobKind::Restore => format!("Restoring {what}"),
         JobKind::Undo => "Undoing the last job".into(),
+        JobKind::Rename => format!("Renaming {what}{to}"),
+        JobKind::NewFolder => format!("Creating the folder {what}"),
     }
 }
 
@@ -86,6 +88,8 @@ pub fn past_tense(kind: JobKind, what: &str, target: Option<&Path>) -> String {
         JobKind::Delete => format!("Deleted {what} permanently"),
         JobKind::Restore => format!("Restored {what}"),
         JobKind::Undo => "Undone".into(),
+        JobKind::Rename => format!("Renamed {what}{to}"),
+        JobKind::NewFolder => format!("Created the folder {what}"),
     }
 }
 

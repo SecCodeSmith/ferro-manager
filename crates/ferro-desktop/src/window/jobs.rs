@@ -87,26 +87,32 @@ impl App {
 
     pub(super) fn plan_job(self: &Rc<Self>, request: Request, sources: Vec<PathBuf>) {
         let (app, engine) = (Rc::clone(self), self.engine.clone());
-        let target = match &request {
-            Request::Copy { target, .. } | Request::Move { target, .. } => Some(target.clone()),
-            _ => None,
-        };
+        let target = find_target(&request);
         glib::spawn_future_local(async move {
-            let plan = match run_in_background(move || engine.plan(request)).await {
-                Ok(plan) => plan,
-                Err(e) => return app.show_error("Nothing was changed", &e),
-            };
-            let what = format::names(sources.iter().map(PathBuf::as_path));
-            let about = About { kind: plan.kind(), what, sources, target };
-            if plan.kind() == JobKind::Delete {
-                app.confirm_delete(plan, about, None);
-            } else if plan.lacks_space() || !plan.problems.is_empty() {
-                app.confirm_problems(plan, about);
-            } else {
-                let options = app.options.borrow().job_options();
-                app.start_planned_job(plan, about, options);
+            match run_in_background(move || engine.plan(request)).await {
+                Ok(plan) => app.follow_plan(plan, sources, target),
+                Err(e) => app.show_error("Nothing was changed", &e),
             }
         });
+    }
+
+    /// Starts a plan, or asks first if it deletes or has problems.
+    pub(super) fn follow_plan(
+        self: &Rc<Self>,
+        plan: Plan,
+        sources: Vec<PathBuf>,
+        target: Option<PathBuf>,
+    ) {
+        let what = format::names(sources.iter().map(PathBuf::as_path));
+        let about = About { kind: plan.kind(), what, sources, target };
+        if plan.kind() == JobKind::Delete {
+            self.confirm_delete(plan, about, None);
+        } else if plan.lacks_space() || !plan.problems.is_empty() {
+            self.confirm_problems(plan, about);
+        } else {
+            let options = self.options.borrow().job_options();
+            self.start_planned_job(plan, about, options);
+        }
     }
 
     pub(super) fn confirm_delete(self: &Rc<Self>, plan: Plan, about: About, before: Option<usize>) {
@@ -191,6 +197,9 @@ impl App {
             self.show_error("The job stopped", error);
             self.recover_jobs();
             return;
+        }
+        if let Some(path) = about.new_path().filter(|_| report.done() > 0) {
+            self.active_panel().show_item(path);
         }
         let undo = id.filter(|_| about.kind.can_undo() && report.done() > 0);
         self.show_note(

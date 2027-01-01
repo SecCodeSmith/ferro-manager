@@ -5,7 +5,7 @@ use std::time::Instant;
 
 use ferro_common::ask::{self, Look, Reply};
 use ferro_common::format;
-use ferro_common::work::{About, Meter, RunningJob, ServerCopy};
+use ferro_common::work::{About, Meter, RunningJob, ServerCopy, find_target};
 use ferro_core::{
     Error, Event, Interrupted, Job, JobKind, Options as JobOptions, Outcome, Phase, Plan, Question,
     Report, Request,
@@ -89,28 +89,32 @@ impl App {
 
     pub(super) fn plan_job(&mut self, request: Request, sources: Vec<PathBuf>) {
         let engine = self.engine.clone();
-        let target = match &request {
-            Request::Copy { target, .. } | Request::Move { target, .. } => Some(target.clone()),
-            _ => None,
-        };
+        let target = find_target(&request);
         self.run_in_background(
             move || engine.plan(request),
-            move |app, plan| {
-                let plan = match plan {
-                    Ok(plan) => plan,
-                    Err(e) => return app.show_error("Nothing was changed", &e),
-                };
-                let about = About { kind: plan.kind(), what: names(&sources), sources, target };
-                if plan.kind() == JobKind::Delete {
-                    app.confirm_delete(plan, about, None);
-                } else if plan.lacks_space() || !plan.problems.is_empty() {
-                    app.confirm_problems(plan, about);
-                } else {
-                    let options = app.options.job_options();
-                    app.start_planned_job(plan, about, options);
-                }
+            move |app, plan| match plan {
+                Ok(plan) => app.follow_plan(plan, sources, target),
+                Err(e) => app.show_error("Nothing was changed", &e),
             },
         );
+    }
+
+    /// Starts a plan, or asks first if it deletes or has problems.
+    pub(super) fn follow_plan(
+        &mut self,
+        plan: Plan,
+        sources: Vec<PathBuf>,
+        target: Option<PathBuf>,
+    ) {
+        let about = About { kind: plan.kind(), what: names(&sources), sources, target };
+        if plan.kind() == JobKind::Delete {
+            self.confirm_delete(plan, about, None);
+        } else if plan.lacks_space() || !plan.problems.is_empty() {
+            self.confirm_problems(plan, about);
+        } else {
+            let options = self.options.job_options();
+            self.start_planned_job(plan, about, options);
+        }
     }
 
     fn confirm_delete(&mut self, plan: Plan, about: About, before: Option<usize>) {
@@ -232,6 +236,9 @@ impl App {
             }
             self.show_error("The job stopped", error);
             return self.recover_jobs();
+        }
+        if let Some(path) = about.new_path().filter(|_| report.done() > 0) {
+            self.active_panel().show_item(path);
         }
         let undo = id.is_some() && about.kind.can_undo() && report.done() > 0;
         let text =

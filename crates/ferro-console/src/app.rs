@@ -7,6 +7,7 @@ mod jobs;
 mod keys;
 mod menu;
 mod mouse;
+mod names;
 mod options;
 mod servers;
 
@@ -21,7 +22,7 @@ use ferro_common::bindings::Bindings;
 use ferro_common::options::Options;
 use ferro_common::shell::{self, Line};
 use ferro_common::work::{About, Meter, RunningJob};
-use ferro_common::{format, home};
+use ferro_common::{format, home, text};
 use ferro_core::Engine;
 use ferro_remote::{Connection, Keys, Place, Settings};
 use ratatui::crossterm::event::{

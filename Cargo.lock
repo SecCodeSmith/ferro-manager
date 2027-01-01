@@ -508,6 +508,7 @@ dependencies = [
  "rustix",
  "serde",
  "shlex",
+ "tempfile",
  "toml",
 ]
 

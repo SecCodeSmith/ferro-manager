@@ -279,6 +279,7 @@ impl Worker {
             Action::Folder => self.enter_folder(index),
             Action::Rename => self.rename_item(index),
             Action::Restore => self.restore_item(index),
+            Action::NewFolder => self.create_new_folder(index),
             Action::Special => Err(Reason::Special.into()),
             Action::Trash => {
                 let (path, ident) = (self.items[index].source.clone(), self.items[index].ident);
@@ -713,6 +714,34 @@ impl Worker {
         Ok(())
     }
 
+    /// The person's folder. It gets the usual permissions at once.
+    fn create_new_folder(&mut self, index: usize) -> Work<()> {
+        let path = self.planned_target(index)?;
+        if !self.created.contains(&index) {
+            self.create_folder(index, &path, Mode::RWXU | Mode::RWXG | Mode::RWXO)?;
+        }
+        self.journal.set_final_path(index, &path);
+        self.items[index].placed = Some(path);
+        self.mark_done(index);
+        Ok(())
+    }
+
+    fn create_folder(&mut self, index: usize, path: &Path, mode: Mode) -> Work<()> {
+        let step =
+            self.journal.store_intended_step(self.id, index, Op::Folder, path, None, None)?;
+        self.probe.hit("folder.intended", path)?;
+        let (dir, name) = fsx::open_parent(path)?;
+        if let Err(e) = mkdirat(&dir, name, mode) {
+            self.journal.set_step_state(step, StepState::Reversed);
+            return Err(e.into());
+        }
+        fsx::flush_dir(&dir)?;
+        self.journal.set_created_folder(step, fsx::read_ident_at(&dir, name)?);
+        self.created.insert(index);
+        let _ = self.probe.hit("folder.created", path);
+        Ok(())
+    }
+
     fn make_folder(
         &mut self,
         index: usize,
@@ -721,31 +750,11 @@ impl Worker {
     ) -> Work<()> {
         loop {
             match fsx::find_ident(target)? {
-                None => {
-                    let step = self.journal.store_intended_step(
-                        self.id,
-                        index,
-                        Op::Folder,
-                        target,
-                        None,
-                        None,
-                    )?;
-                    self.probe.hit("folder.intended", target)?;
-                    let (dir, name) = fsx::open_parent(target)?;
-                    match mkdirat(&dir, name, Mode::RWXU) {
-                        Ok(()) => {}
-                        Err(Errno::EXIST) => {
-                            self.journal.set_step_state(step, StepState::Reversed);
-                            continue;
-                        }
-                        Err(e) => return Err(e.into()),
-                    }
-                    fsx::flush_dir(&dir)?;
-                    self.journal.set_created_folder(step, fsx::read_ident_at(&dir, name)?);
-                    self.created.insert(index);
-                    let _ = self.probe.hit("folder.created", target);
-                    return Ok(());
-                }
+                None => match self.create_folder(index, target, Mode::RWXU) {
+                    // Another program was faster, so the name is looked at again.
+                    Err(Halt::Item(Reason::Exists)) => {}
+                    other => return other,
+                },
                 Some(existing) if existing.is_dir() => return Ok(()),
                 Some(existing) => match self.decide_conflict(index, target, &existing)? {
                     Way::Use(path) => *target = path,

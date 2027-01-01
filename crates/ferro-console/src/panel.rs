@@ -3,7 +3,7 @@
 use std::cmp::Ordering;
 use std::collections::HashSet;
 use std::ffi::OsString;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, SystemTime};
@@ -211,6 +211,16 @@ impl Panel {
             None => Then::Keep,
         };
         self.start_reading(then);
+    }
+
+    /// Reads the folder again and puts the cursor on this item, if it is here.
+    pub fn show_item(&mut self, path: &Path) {
+        if self.place.is_local()
+            && path.parent() == Some(&self.place.path)
+            && let Some(name) = path.file_name()
+        {
+            self.start_reading(Then::Name(name.to_os_string()));
+        }
     }
 
     fn start_reading(&mut self, then: Then) {

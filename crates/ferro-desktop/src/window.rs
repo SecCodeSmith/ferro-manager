@@ -8,7 +8,9 @@ mod jobs;
 mod keyboard;
 mod keys;
 mod menu;
+mod names;
 mod options;
+mod view;
 
 use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
@@ -17,7 +19,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use ferro_common::bindings::Bindings;
-use ferro_common::work::{About, ServerCopy};
+use ferro_common::text;
+use ferro_common::work::{About, ServerCopy, find_target};
 use ferro_core::{
     Config, Engine, Error, Interrupted, Job, JobKind, Options as JobOptions, Outcome, Plan, Report,
     Request,
@@ -204,11 +207,13 @@ impl App {
         }
         let commands = [
             ("keys", "Help"),
+            ("rename", "Rename"),
+            ("view", "View"),
+            ("edit", "Edit"),
             ("copy", "Copy"),
             ("move", "Move"),
+            ("new-folder", "Folder"),
             ("trash", "Trash"),
-            ("delete", "Delete"),
-            ("undo", "Undo"),
             ("menus", "Menus"),
             ("exit", "Exit"),
         ];
@@ -217,7 +222,6 @@ impl App {
             text.set_halign(gtk::Align::Center);
             let key = if command == "menus" { Some("F9".into()) } else { self.first_key(command) };
             if let Some(key) = key {
-                let key = key.replace("Delete", "Del");
                 text.append(&gtk::Label::builder().label(key).css_classes(["key"]).build());
             }
             text.append(&gtk::Label::new(Some(name)));

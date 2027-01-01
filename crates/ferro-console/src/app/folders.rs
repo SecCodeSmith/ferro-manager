@@ -2,6 +2,9 @@
 
 use super::*;
 
+pub(super) const NO_VIEWER: &str = "No viewer was found. Install less, or set PAGER.";
+pub(super) const NO_EDITOR: &str = "No editor was found. Install one, or set EDITOR.";
+
 impl App {
     pub(super) fn open_entry(&mut self) {
         let panel = self.active_panel();
@@ -18,11 +21,25 @@ impl App {
         } else if ["WAYLAND_DISPLAY", "DISPLAY"].iter().any(|v| std::env::var_os(v).is_some()) {
             self.open_with_desktop(&path);
         } else {
-            let folder = panel.place.path.clone();
-            let pager = std::env::var("PAGER").unwrap_or_else(|_| "less".into());
-            let name = shell::quote_word(&path.to_string_lossy());
-            self.outside = Some(Outside::Run(format!("{pager} {name}"), folder));
+            self.show_file(text::find_viewer(), NO_VIEWER);
         }
+    }
+
+    /// Gives the selected file to a program in the terminal.
+    pub(super) fn show_file(&mut self, program: Option<String>, missing: &str) {
+        let panel = self.active_panel();
+        let (place, selected) = (panel.place.clone(), panel.selected());
+        let path = match text::choose_file(&place, selected) {
+            Ok(path) => path,
+            Err(reason) => return self.show_note(&reason),
+        };
+        let Some(program) = program else { return self.show_note(missing) };
+        // The bytes of a name that is no text would be lost in the line.
+        let Some(name) = path.to_str() else {
+            return self.show_note("Rename the file first: its name has unknown characters.");
+        };
+        let line = format!("{program} {}", shell::quote_word(name));
+        self.outside = Some(Outside::Run(line, place.path));
     }
 
     pub(super) fn open_with_desktop(&mut self, path: &Path) {

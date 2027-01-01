@@ -1,5 +1,6 @@
 //! Errors of whole jobs, and reasons why a single item was not processed.
 
+use std::ffi::OsString;
 use std::path::PathBuf;
 
 use rustix::io::Errno;
@@ -24,6 +25,12 @@ pub enum Error {
     /// The target is not a folder.
     #[error("{}: not a folder", .0.display())]
     TargetNotFolder(PathBuf),
+    /// A name that no file can have.
+    #[error("“{}” cannot be a name: it is empty, a dot or two, or has a slash", .0.display())]
+    BadName(OsString),
+    /// The new name belongs to another item.
+    #[error("the name “{}” is already in use here", .0.display())]
+    NameInUse(OsString),
     /// An item would be copied or moved onto itself.
     #[error("{}: source and target are the same item", .0.display())]
     SameItem(PathBuf),

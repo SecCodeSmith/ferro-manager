@@ -22,7 +22,7 @@ Not every terminal sends every key. Everything can be reached with F9 and letter
 
 The owner chose it as the model. Ferro takes over the order of the screen and the blue and green surfaces, and no code or colour files, because those are under the GPL. The colours are darker for more contrast. **Dark** in the settings makes the panels almost black. Terminals with 256 colours get their own blue.
 
-F2, F3, F4 and F7 stay without a name until their functions exist.
+F2, F3, F4 and F7 came with the change `add-everyday-functions`.
 
 ## Dependencies
 

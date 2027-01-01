@@ -250,9 +250,13 @@ impl App {
     }
 
     pub(super) fn connect_menu(self: &Rc<Self>) {
-        let actions: [(&str, Command); 24] = [
+        let actions: [(&str, Command); 28] = [
             ("copy", |app| app.request_transfer(false)),
             ("move", |app| app.request_transfer(true)),
+            ("rename", App::request_rename),
+            ("new-folder", App::request_new_folder),
+            ("view", App::view_file),
+            ("edit", App::edit_file),
             ("trash", App::request_trash),
             ("delete", App::request_delete),
             ("undo", App::undo_last_job),

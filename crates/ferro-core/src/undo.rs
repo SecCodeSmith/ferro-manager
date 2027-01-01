@@ -70,6 +70,9 @@ impl<'a> Undo<'a> {
         let source = old.source.clone();
         if old.action == Action::Folder {
             self.add_reversed_folder(index, parent);
+        } else if old.action == Action::NewFolder {
+            self.add_removal_of_new_folder(index);
+            return;
         } else if old.action == Action::Trash {
             self.add_restore_of_overwritten(index, parent);
             return;
@@ -90,6 +93,16 @@ impl<'a> Undo<'a> {
         }
         if old.action != Action::Folder {
             self.add_restore_of_overwritten(index, None);
+        }
+    }
+
+    /// Removes the folder only if it is still the same one and empty.
+    fn add_removal_of_new_folder(&mut self, index: usize) {
+        if let Some(step) = self.find_step(index, Op::Folder)
+            && let Some(ident) = step.ident
+        {
+            let tidy = Item::new(Action::Tidy, step.a.clone(), None, ident);
+            self.add_item(Item { undoes: Some(step.id), ..tidy }, None);
         }
     }
 

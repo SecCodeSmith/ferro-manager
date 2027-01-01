@@ -17,6 +17,9 @@ pub const NO_MOVE_ON_SERVER: &str = "Moving is not possible with a server yet. C
 pub const ONLY_CD_ON_SERVER: &str =
     "On a server only cd works. Commands can run only on this computer.";
 pub const COPY_TO_OPEN: &str = "Copy the file to this computer to open it.";
+pub const NO_NAMES_ON_SERVER: &str =
+    "Creating folders and renaming on a server are not possible yet. Nothing was changed.";
+pub const ONE_ITEM: &str = "Select one item for this.";
 pub const USED_ONCE: &str = "It is used once and not saved.";
 pub const STILL_RUNNING: &str =
     "Finished items stay where they are. The unfinished one is cleaned up.";
@@ -278,6 +281,8 @@ pub fn describe_interrupted(job: &Interrupted) -> (String, String) {
         JobKind::Delete => "A permanent delete",
         JobKind::Restore => "A restore",
         JobKind::Undo => "An undo",
+        JobKind::Rename => "A rename",
+        JobKind::NewFolder => "Creating a folder",
     };
     let next = job.next.as_deref().map(format::name).unwrap_or_default();
     let text = format!(

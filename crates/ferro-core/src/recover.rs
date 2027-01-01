@@ -137,12 +137,17 @@ impl InterruptedItem<'_> {
                 happened
             }
             Op::Folder => {
-                if !is_done && let Some(found) = find_own_empty_folder(&step.a) {
+                let is_whole_job = self.item.action == Action::NewFolder;
+                if !is_done && let Some(found) = find_own_empty_folder(&step.a, !is_whole_job) {
                     journal.set_created_folder(step.id, found);
                     journal.set_final_path(self.index, &step.a);
-                    return None;
+                    if !is_whole_job {
+                        return None;
+                    }
+                    true
+                } else {
+                    is_done
                 }
-                is_done
             }
             Op::Remove => is_done || !exists(&step.a),
         })
@@ -154,7 +159,8 @@ impl InterruptedItem<'_> {
             Op::Remove => true,
             Op::Trash => self.item.action == Action::Trash,
             Op::Place | Op::Rename | Op::Restore => !self.item.remove_source,
-            Op::Temp | Op::Folder => false,
+            Op::Folder => self.item.action == Action::NewFolder,
+            Op::Temp => false,
         }
     }
 
@@ -193,11 +199,12 @@ fn is_placing(op: Op) -> bool {
     matches!(op, Op::Place | Op::Rename | Op::Restore)
 }
 
-/// A new folder is private and empty. Another one that has the name is only merged into.
-fn find_own_empty_folder(path: &Path) -> Option<Ident> {
+/// A new folder is empty, and private while a copy fills it. Another one that has the name is only
+/// merged into.
+fn find_own_empty_folder(path: &Path, private: bool) -> Option<Ident> {
     fsx::find_ident(path).ok().flatten().filter(|found| {
         found.is_dir()
-            && found.mode & 0o777 == 0o700
+            && (!private || found.mode & 0o777 == 0o700)
             && fsx::list_names(path).is_ok_and(|names| names.is_empty())
     })
 }

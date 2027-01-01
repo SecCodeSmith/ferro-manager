@@ -1,10 +1,10 @@
 //! Running jobs without their looks.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use ferro_core::{Answer, Event, Job, JobKind, Phase, Progress, Report};
+use ferro_core::{Answer, Event, Job, JobKind, Phase, Progress, Report, Request};
 use ferro_remote::{Connection, Place, Transfer};
 
 use crate::format;
@@ -23,6 +23,24 @@ impl About {
     /// An undo, or a continued job. What it works on is known only to the journal.
     pub fn earlier_job(kind: JobKind, what: String) -> Self {
         Self { kind, what, sources: Vec::new(), target: None }
+    }
+
+    /// Where the item of a rename or a new folder is now.
+    pub fn new_path(&self) -> Option<&Path> {
+        match self.kind {
+            JobKind::Rename => self.target.as_deref(),
+            JobKind::NewFolder => self.sources.first().map(PathBuf::as_path),
+            _ => None,
+        }
+    }
+}
+
+/// The folder or the path that a job leads to, for telling the person.
+pub fn find_target(request: &Request) -> Option<PathBuf> {
+    match request {
+        Request::Copy { target, .. } | Request::Move { target, .. } => Some(target.clone()),
+        Request::Rename { source, name } => Some(source.with_file_name(name)),
+        _ => None,
     }
 }
 

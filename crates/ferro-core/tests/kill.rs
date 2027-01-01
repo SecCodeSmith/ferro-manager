@@ -19,7 +19,7 @@ use std::time::Duration;
 use common::*;
 use ferro_core::{Answer, Config, Engine, JobKind, Options, Probe, Request};
 
-const JOBS: [&str; 8] = [
+const JOBS: [&str; 12] = [
     "copy",
     "move",
     "overwrite",
@@ -28,6 +28,10 @@ const JOBS: [&str; 8] = [
     "undo-copy",
     "undo-move",
     "undo-trash",
+    "rename",
+    "undo-rename",
+    "new-folder",
+    "undo-new-folder",
 ];
 
 fn config(root: &Path) -> Config {
@@ -172,6 +176,13 @@ impl Case {
             let trashed = engine.trash(&[]).len();
             assert!(!self.job.contains("overwrite") || self._other.is_some() || trashed == 2);
         }
+        let from = self.root.join("from");
+        if self.job == "rename" {
+            assert!(from.join("new name/small").exists() && !from.join("tree").exists());
+        }
+        if self.job.ends_with("new-folder") {
+            assert_eq!(from.join("new folder").exists(), !self.job.starts_with("undo"));
+        }
         if self.job.starts_with("undo") {
             for (name, original) in
                 ["tree/small", "tree/sub/large", "tree/sub/deeper/one", "single"]
@@ -230,6 +241,8 @@ fn child_process() {
     let request = match kind {
         "copy" | "overwrite" => Request::Copy { sources, target: to },
         "move" | "move-overwrite" => Request::Move { sources, target: to },
+        "rename" => Request::Rename { source: sources[0].clone(), name: "new name".into() },
+        "new-folder" => Request::NewFolder { parent: root.join("from"), name: "new folder".into() },
         _ => Request::Trash(sources),
     };
     let plan = engine.plan(request).expect("plan");

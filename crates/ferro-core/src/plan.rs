@@ -1,5 +1,6 @@
 //! Planning: everything a job will do, found out without changing a file.
 
+use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -25,17 +26,23 @@ pub enum JobKind {
     Restore = 5,
     /// Reverse an earlier job.
     Undo = 6,
+    /// Give one item another name in the same folder.
+    Rename = 7,
+    /// Create an empty folder.
+    NewFolder = 8,
 }
 
 impl JobKind {
     pub(crate) fn from_number(n: i64) -> Option<Self> {
-        use JobKind::{Copy, Delete, Move, Restore, Trash, Undo};
-        [Copy, Move, Trash, Delete, Restore, Undo].into_iter().find(|kind| *kind as i64 == n)
+        use JobKind::{Copy, Delete, Move, NewFolder, Rename, Restore, Trash, Undo};
+        [Copy, Move, Trash, Delete, Restore, Undo, Rename, NewFolder]
+            .into_iter()
+            .find(|kind| *kind as i64 == n)
     }
 
     /// Whether a job of this kind can be undone. The answer is known before the job starts.
     pub fn can_undo(self) -> bool {
-        matches!(self, Self::Copy | Self::Move | Self::Trash)
+        !matches!(self, Self::Delete | Self::Restore | Self::Undo)
     }
 }
 
@@ -62,6 +69,20 @@ pub enum Request {
     Delete(Vec<PathBuf>),
     /// Restore items from trash.
     Restore(Vec<TrashEntry>),
+    /// Give an item another name in the same folder. A name in use is an error.
+    Rename {
+        /// The item.
+        source: PathBuf,
+        /// The new name.
+        name: OsString,
+    },
+    /// Create an empty folder. A name in use is an error.
+    NewFolder {
+        /// The folder that receives it.
+        parent: PathBuf,
+        /// The name.
+        name: OsString,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -80,12 +101,14 @@ pub(crate) enum Action {
     Special = 7,
     /// Undo of a created folder: remove it if nothing is left inside.
     Tidy = 8,
+    /// Create an empty folder. Its `ident` is the one of the folder around it.
+    NewFolder = 9,
 }
 
 impl Action {
     pub fn from_number(n: i64) -> Option<Self> {
-        use Action::{Copy, Delete, Folder, Rename, Restore, Special, Tidy, Trash};
-        [Copy, Folder, Rename, Trash, Restore, Delete, Special, Tidy]
+        use Action::{Copy, Delete, Folder, NewFolder, Rename, Restore, Special, Tidy, Trash};
+        [Copy, Folder, Rename, Trash, Restore, Delete, Special, Tidy, NewFolder]
             .into_iter()
             .find(|action| *action as i64 == n)
     }
@@ -436,7 +459,44 @@ pub(crate) fn plan(request: Request) -> Result<Plan, Error> {
             }
             Ok(builder.finish(JobKind::Restore))
         }
+        Request::Rename { source, name } => plan_rename(builder, &source, &name),
+        Request::NewFolder { parent, name } => plan_new_folder(builder, &parent, &name),
     }
+}
+
+/// The path of a name in a folder, if the name is possible and nothing has it.
+fn find_unused_path(folder: &Path, name: &OsStr) -> Result<PathBuf, Error> {
+    let bytes = name.as_encoded_bytes();
+    if matches!(bytes, b"" | b"." | b"..") || bytes.contains(&b'/') || bytes.contains(&0) {
+        return Err(Error::BadName(name.to_os_string()));
+    }
+    let path = folder.join(name);
+    match fsx::find_ident(&path) {
+        Ok(None) => Ok(path),
+        Ok(Some(_)) => Err(Error::NameInUse(name.to_os_string())),
+        Err(e) => Err(path_error(&path, e)),
+    }
+}
+
+fn plan_rename(mut builder: Builder, source: &Path, name: &OsStr) -> Result<Plan, Error> {
+    let source = to_absolute(source)?;
+    let ident = fsx::read_ident_of_path(&source).map_err(|e| path_error(&source, e))?;
+    let target = find_unused_path(source.parent().unwrap_or(Path::new("/")), name)?;
+    check_removable(&mut builder, &source);
+    builder.add_item(Item::new(Action::Rename, source, Some(target.clone()), ident), None);
+    Ok(Plan { target: Some(target), ..builder.finish(JobKind::Rename) })
+}
+
+fn plan_new_folder(mut builder: Builder, parent: &Path, name: &OsStr) -> Result<Plan, Error> {
+    let parent = check_target_folder(parent)?;
+    let around = fsx::open_dir(&parent).and_then(fsx::read_ident);
+    let around = around.map_err(|e| path_error(&parent, e))?;
+    let path = find_unused_path(&parent, name)?;
+    if is_writable(&parent).is_err() {
+        return Err(Error::TargetNotWritable(parent));
+    }
+    builder.add_item(Item::new(Action::NewFolder, path.clone(), Some(path), around), None);
+    Ok(builder.finish(JobKind::NewFolder))
 }
 
 fn check_removable(builder: &mut Builder, path: &Path) {

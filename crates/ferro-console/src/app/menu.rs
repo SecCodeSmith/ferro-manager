@@ -4,7 +4,8 @@ use ferro_common::about::{self, Page};
 use ferro_common::menu::{MENUS, OTHER_KEYS, letter};
 use ratatui::crossterm::event::{KeyCode, KeyEvent};
 
-use super::{App, Outside};
+use super::folders::{NO_EDITOR, NO_VIEWER};
+use super::{App, Outside, text};
 use crate::dialog::{Dialog, moved};
 use crate::panel::{Panel, Sort};
 use ferro_common::ask::Look;
@@ -30,7 +31,7 @@ pub struct Row {
     pub usable: bool,
     /// Whether a line separates it from the entry above.
     pub line: bool,
-    command: String,
+    pub command: String,
 }
 
 /// Terminals have no such key, or use it for something else.
@@ -157,6 +158,10 @@ impl App {
             "refresh" => self.active_panel().refresh(),
             "copy" => self.request_transfer(false),
             "move" => self.request_transfer(true),
+            "rename" => self.request_rename(),
+            "new-folder" => self.request_new_folder(),
+            "view" => self.show_file(text::find_viewer(), NO_VIEWER),
+            "edit" => self.show_file(text::find_editor(), NO_EDITOR),
             "trash" => self.request_trash(),
             "delete" => self.request_delete(),
             "undo" => self.undo_last_job(),

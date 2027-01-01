@@ -9,6 +9,7 @@ pub mod list;
 pub mod menu;
 pub mod options;
 pub mod shell;
+pub mod text;
 pub mod trail;
 pub mod work;
 
