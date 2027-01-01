@@ -3,6 +3,7 @@
 use std::collections::HashSet;
 use std::ffi::OsString;
 
+use ferro_common::tools::jump::{Jump, Step};
 use ferro_common::tools::{self, Answer, Answers, Context, Form, Next, Watch, Work};
 
 use super::*;
@@ -157,6 +158,36 @@ impl App {
 
     /// Lets the next letters find a name in the active panel.
     pub(super) fn start_jump(&mut self) {
-        self.show_note("This function is not ready yet.");
+        self.active_panel().jump = Some(Jump::default());
+    }
+
+    pub(super) fn end_jump(&mut self) {
+        self.panels.iter_mut().for_each(|panel| panel.jump = None);
+    }
+
+    /// Gives a key to the jump. Returns whether it has done all its work.
+    pub(super) fn handle_jump_key(&mut self, key: KeyEvent) -> bool {
+        if self.active_panel().jump.is_none() {
+            return false;
+        }
+        // A key that Ferro does not know, such as Shift alone, changes nothing.
+        let Some(chord) = bindings::read_chord(key) else { return true };
+        let step = match (key.code, key.modifiers) {
+            _ if self.bindings.find_command(&chord) == Some("jump") => Step::Next,
+            (KeyCode::Char(c), KeyModifiers::NONE | KeyModifiers::SHIFT) => Step::Add(c),
+            (KeyCode::Backspace, KeyModifiers::NONE) => Step::Shorten,
+            (KeyCode::Down, KeyModifiers::NONE) => Step::Next,
+            (KeyCode::Up, KeyModifiers::NONE) => Step::Previous,
+            other => {
+                self.end_jump();
+                let opens = other == (KeyCode::Enter, KeyModifiers::NONE);
+                if opens {
+                    self.open_entry();
+                }
+                return opens || other == (KeyCode::Esc, KeyModifiers::NONE);
+            }
+        };
+        self.active_panel().follow_jump(step);
+        true
     }
 }

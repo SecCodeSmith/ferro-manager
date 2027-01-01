@@ -8,6 +8,7 @@ pub mod complete;
 pub mod favourites;
 pub mod find;
 pub mod folder_size;
+pub mod jump;
 pub mod link;
 pub mod rename;
 pub mod select;
@@ -35,6 +36,8 @@ pub struct View {
     pub entries: Vec<Entry>,
     /// The marked items, or the one with the cursor.
     pub selected: Vec<PathBuf>,
+    /// The person marked them. Otherwise only the cursor is there.
+    pub marked: bool,
     /// The pattern that hides other files. Empty without one.
     pub filter: String,
 }

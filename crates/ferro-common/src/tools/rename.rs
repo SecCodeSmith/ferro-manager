@@ -315,7 +315,7 @@ mod tests {
         entries.sort_by(|a, b| a.name.cmp(&b.name));
         entries.retain(|entry| filter.is_empty() || marked.contains(&entry.shown.as_str()));
         let selected = marked.iter().map(|name| dir.path().join(name)).collect();
-        let here = View { place, entries, selected, filter: filter.into() };
+        let here = View { place, entries, selected, marked: true, filter: filter.into() };
         let state = dir.path().into();
         let context = Context { other: here.clone(), here, options: Options::default(), state };
         let Next::Ask(form) = start(&context) else { panic!("no form") };

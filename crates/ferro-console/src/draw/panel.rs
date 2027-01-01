@@ -134,15 +134,23 @@ impl Pen<'_, '_> {
             "" => format!(" {} ", panel.describe_count()),
             filter => format!(" {} · only {} ", panel.describe_count(), clean(filter)),
         };
-        let count_colour =
-            if panel.picked.is_empty() && panel.filter().is_empty() { c.soft } else { c.hot };
+        let count_style = match &panel.jump {
+            Some(_) => Style::new().bg(c.pick).fg(c.on_pick).add_modifier(Modifier::BOLD),
+            None if panel.picked.is_empty() && panel.filter().is_empty() => Style::new().fg(c.soft),
+            None => Style::new().fg(c.hot),
+        };
+        // While letters look for a name, the person must see them.
+        let count = match &panel.jump {
+            Some(jump) => format!(" {} ", shorten(&clean(&jump.describe()), room)),
+            None => count,
+        };
         let free = free.filter(|free| width(free) + width(&count) < room);
         let mut block = Block::bordered()
             .border_type(self.border)
             .border_style(self.edge(is_active))
             .style(Style::new().bg(c.panel).fg(c.ink))
             .title_top(Span::styled(title, title_style))
-            .title_bottom(Span::styled(count, Style::new().fg(count_colour)));
+            .title_bottom(Span::styled(count, count_style));
         if let Some(free) = free {
             block = block.title_bottom(Line::styled(free, Style::new().fg(c.soft)).right_aligned());
         }

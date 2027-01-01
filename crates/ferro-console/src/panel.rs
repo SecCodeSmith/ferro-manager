@@ -12,6 +12,7 @@ use ferro_common::list::{Entry, Shown, read_folder};
 use ferro_common::options::Options;
 use ferro_common::pattern::Pattern;
 use ferro_common::tools::View;
+use ferro_common::tools::jump::{Jump, Step};
 use ferro_common::trail::Trail;
 use ferro_common::{format, home};
 use ferro_remote::{Connection, Place};
@@ -51,6 +52,8 @@ pub struct Panel {
     hidden: bool,
     /// Only files that fit are shown. Empty without a filter.
     filter: String,
+    /// The letters that look for a name.
+    pub jump: Option<Jump>,
     /// Counted folders of this place.
     sizes: HashMap<OsString, u64>,
     trail: Trail,
@@ -75,6 +78,7 @@ impl Panel {
             folders_first: options.folders_first,
             hidden: options.hidden_files,
             filter: String::new(),
+            jump: None,
             sizes: HashMap::new(),
             trail: Trail::default(),
             reading: None,
@@ -142,6 +146,7 @@ impl Panel {
             place: self.place.clone(),
             entries: self.entries.clone(),
             selected: self.selected(),
+            marked: !self.picked.is_empty(),
             filter: self.filter.clone(),
         }
     }
@@ -172,8 +177,29 @@ impl Panel {
 
     /// Shows only files that fit the pattern, as long as this folder is open.
     pub fn use_filter(&mut self, filter: String) {
+        let under = self.entry(self.cursor).map(|entry| entry.name.clone());
         self.filter = filter;
+        // A quick key must not reach a file that the filter hides.
+        self.hide_files();
+        self.move_cursor_to(under);
         self.start_reading(Then::Keep);
+    }
+
+    fn hide_files(&mut self) {
+        let filter = Pattern::new(&self.filter);
+        self.entries.retain(|entry| entry.fits(&filter));
+        self.forget_missing_picks();
+    }
+
+    /// Moves the cursor to the name that the letters of the jump find.
+    pub fn follow_jump(&mut self, step: Step) {
+        let up = usize::from(self.has_up());
+        let names: Vec<&str> = self.entries.iter().map(|entry| entry.shown.as_str()).collect();
+        if let Some(jump) = &mut self.jump
+            && let Some(index) = jump.follow(step, &names, self.cursor.checked_sub(up))
+        {
+            self.cursor = index + up;
+        }
     }
 
     pub fn use_sizes(&mut self, sizes: Vec<(OsString, u64)>) {
@@ -272,6 +298,7 @@ impl Panel {
             self.sizes.clear();
         }
         self.place = place;
+        self.jump = None;
         // The old entries belong to another folder. A key must never reach them.
         self.entries.clear();
         self.picked.clear();
@@ -355,10 +382,6 @@ impl Panel {
         match shown {
             Ok(content) => {
                 (self.entries, self.free) = (content.entries, content.free);
-                if !self.filter.is_empty() {
-                    let pattern = Pattern::new(&self.filter);
-                    self.entries.retain(|entry| entry.folder || pattern.fits(&entry.shown));
-                }
                 self.show_sizes();
             }
             Err(text) => {
@@ -367,7 +390,7 @@ impl Panel {
                 self.message = text;
             }
         }
-        self.forget_missing_picks();
+        self.hide_files();
         self.sort_entries();
         let name = match then {
             Then::Top => return self.cursor = 0,

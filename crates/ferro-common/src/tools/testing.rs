@@ -11,7 +11,7 @@ use std::path::PathBuf;
 use ferro_remote::Place;
 
 use super::{Answer, Answers, Context, Field, Next, View, Watch};
-use crate::list::read_folder;
+use crate::list::{Entry, read_folder};
 
 /// The folders `from` with `a.txt`, `b.txt` and `folder`, and an empty `to`.
 pub struct Files(tempfile::TempDir);
@@ -43,12 +43,35 @@ impl Files {
         let view = |folder: &str, selected: &[&str]| {
             let place = Place::local(self.path(folder));
             let entries = read_folder(&place, false).unwrap().entries;
+            let marked = !selected.is_empty();
             let selected = selected.iter().map(|name| place.path.join(name)).collect();
-            View { place, entries, selected, filter: String::new() }
+            View { place, entries, selected, marked, filter: String::new() }
         };
         let (here, other) = (view(here, selected), view(other, &[]));
         Context { here, other, options: Default::default(), state: self.path("state") }
     }
+}
+
+/// A panel with these names. The ones of folders end with `/`.
+pub fn context(names: &[&str], marks: &[&str]) -> Context {
+    let entry = |name: &&str| Entry {
+        name: name.trim_end_matches('/').into(),
+        shown: name.trim_end_matches('/').into(),
+        folder: name.ends_with('/'),
+        link: None,
+        size: 0,
+        modified: None,
+        counted: false,
+    };
+    let view = |folder: &str| View {
+        place: Place::local(folder),
+        entries: names.iter().map(entry).collect(),
+        selected: marks.iter().map(|name| PathBuf::from(folder).join(name)).collect(),
+        marked: !marks.is_empty(),
+        filter: String::new(),
+    };
+    let (here, other) = (view("here"), view("other"));
+    Context { here, other, options: Default::default(), state: PathBuf::new() }
 }
 
 /// Runs work until there is something else to do.

@@ -195,6 +195,6 @@ impl App {
 
     /// Lets the next letters find a name in the active panel.
     pub(super) fn start_jump(self: &Rc<Self>) {
-        self.show_note("This function is not ready yet.", None);
+        self.active_panel().start_jump();
     }
 }

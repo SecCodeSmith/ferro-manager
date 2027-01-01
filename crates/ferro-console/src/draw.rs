@@ -200,7 +200,8 @@ impl Pen<'_, '_> {
             let (text, _) = app.line.view(usize::from(room), false);
             self.draw_line(Line::from(text), rest);
         }
-        if app.dialogs.is_empty() && app.menu.is_none() {
+        let is_jumping = app.active_panel().jump.is_some();
+        if app.dialogs.is_empty() && app.menu.is_none() && !is_jumping {
             let column = app.line.view(usize::from(room), false).1;
             self.place_cursor(rest.x + column, area.y);
         }

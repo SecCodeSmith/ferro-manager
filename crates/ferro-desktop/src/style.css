@@ -41,6 +41,7 @@ paned > separator { background: none; min-width: 6px; min-height: 6px; border: n
 .panel.active .head button:hover { background: alpha(white, 0.18); }
 .foot { padding: 4px 11px; color: @soft; font-size: 13px; font-feature-settings: "tnum"; border-top: 1px solid @line; }
 .panel.active .foot label:first-child { color: @ink; }
+.panel.active .foot label.jump { background: @hot; color: @on_hot; border-radius: 3px; padding: 0 6px; }
 .message { color: @soft; padding: 32px; }
 
 columnview, columnview listview { background: none; color: @ink; }
