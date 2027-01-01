@@ -1,4 +1,7 @@
 # Claude reads each pull request and writes comments. It never blocks the merge.
+#
+# No key is stored: Anthropic accepts the identity that GitHub gives to a run. The rule is in the
+# Claude Console under "Workload identity", for repo:SecCodeSmith@65301188/ferro-manager@1520075956:*
 name: Review
 
 on:
@@ -34,7 +37,7 @@ jobs:
           persist-credentials: false
       - name: Say why there is no review
         if: env.HAS_CLAUDE != 'true'
-        run: echo "::warning::No review. Claude is not connected to this repository. The README says how."
+        run: echo "::warning::No review. Claude is connected only to SecCodeSmith/ferro-manager."
       - name: Collect what Claude reads
         if: env.HAS_CLAUDE == 'true'
         env:

@@ -72,7 +72,9 @@ cargo run --release -p ferro-desktop
 cargo run --release -p ferro-console
 ```
 
-Release builds are made to be small: about 3 MB for each app. The settings for that are in `Cargo.toml` and `.cargo/config.toml`.
+Release builds are made to be small: about 3 MB for each app.
+
+## Keys
 
 Both apps start with the same keys:
 
@@ -121,7 +123,6 @@ You need Rust with edition 2024 support, and Node.js 22.20 or newer for OpenSpec
 ```bash
 sudo apt install openssh-server openssh-client   # the tests start their own server
 npm ci
-npx openspec init --tools claude   # optional: installs the OpenSpec skills for Claude Code
 npm run spec                       # check the specifications
 cargo test
 scripts/test-filesystems.sh ext4 btrfs xfs   # real file systems, needs sudo
@@ -137,42 +138,11 @@ The code has five parts. Each knows only the ones above it:
 | `ferro-common` | What both apps share: words, menus, settings. Every job is a `RunningJob` |
 | `ferro-desktop`, `ferro-console` | The two apps |
 
-Work goes through OpenSpec: propose, approve, build, archive. No feature code is written before its change is accepted.
-
-The changes in work are [`add-file-operations`](openspec/changes/add-file-operations/proposal.md), [`add-desktop-app`](openspec/changes/add-desktop-app/proposal.md), [`add-remote-connections`](openspec/changes/add-remote-connections/proposal.md), [`add-settings`](openspec/changes/add-settings/proposal.md), [`add-menu-row`](openspec/changes/add-menu-row/proposal.md), [`add-command-line`](openspec/changes/add-command-line/proposal.md), [`add-console-app`](openspec/changes/add-console-app/proposal.md), [`add-everyday-functions`](openspec/changes/add-everyday-functions/proposal.md), [`add-server-functions`](openspec/changes/add-server-functions/proposal.md), [`add-server-move-delete`](openspec/changes/add-server-move-delete/proposal.md) and [`add-packages`](openspec/changes/add-packages/proposal.md).
-
-## GitHub Actions
-
-| Workflow | When | What |
-| --- | --- | --- |
-| [CI](.github/workflows/ci.yml) | Pull requests, main, before a release | Format, lints, all tests, real file systems, specifications, licences and known security holes, the scripts and workflows, and the packages on Ubuntu, Debian and Fedora |
-| [Review](.github/workflows/review.yml) | Pull requests | Claude writes comments. It never blocks |
-| [Removed tests](.github/workflows/removed-tests.yml) | Pull requests | Finds tests that were removed, switched off or lost checks. Claude finds out why. Without a good reason it fails |
-| [Release](.github/workflows/release.yml) | By hand | Raises the version, checks, builds, tags and releases. Claude writes the release notes |
-
-To set it up:
-
-1. Connect Claude, as described below. This is done for this repository. Without it the review is left out, removed tests need a person, and a release lists its commits.
-2. Create the label `tests removed on purpose`. With it a maintainer accepts removed tests without Claude.
-3. Protect `main` and require the checks **All checks** and **Tests are kept**. The release pushes a commit to `main`, so GitHub Actions has to be allowed to pass the rule.
-
-### Connect Claude
-
-No key is stored. GitHub signs who a run is (`https://token.actions.githubusercontent.com`), and Anthropic gives it access for a few minutes. The rule for this is in the Claude Console under [Workload identity](https://platform.claude.com/keys/workload-identity). It has to accept this subject for pushes, pull requests and runs by hand:
-
-```text
-repo:SecCodeSmith@65301188/ferro-manager@1520075956:*
-```
-
-Its IDs are in the three workflows that use Claude. They are names, not secrets. A fork needs its own rule, and its own name in `HAS_CLAUDE`. If a run is refused, the reason is in the [history](https://platform.claude.com/keys/workload-identity?tab=history).
-
-To release, open Actions, Release, Run workflow, and choose the step. Choose `none` the first time to release the version as it is. Nothing is pushed before every check and the build have passed.
-
-GitHub gives no identity to pull requests from forks, so Claude does not run there. If one removes tests, a maintainer has to look and set the label.
+New functions start as a proposal in [`openspec/changes`](openspec/changes).
 
 ## Release notes
 
-They are in [RELEASE-NOTES.md](RELEASE-NOTES.md) and in Ferro under F9, S, A. The release workflow adds the notes for a new version. If you write a section for it yourself before the release, yours is used.
+They are in [RELEASE-NOTES.md](RELEASE-NOTES.md) and in Ferro under F9, S, A.
 
 ## Licence
 
