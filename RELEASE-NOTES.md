@@ -7,7 +7,7 @@ The first version of Ferro, a light two-panel file manager for Linux, for the de
 ### New
 
 - Copy, move, trash and delete with progress. Nothing is overwritten without a question.
-- Rename, create folders, and view and edit files: F2, F7, F3 and F4.
+- Rename, create folders, and view and edit files, here and on servers: F2, F7, F3 and F4.
 - Undo, a history of the last 30 days, and clean-up after a crash.
 - Open servers over SSH, copy from and to them, and manage your SSH keys.
 - Menus with F9 and one letter, so that everything works without a mouse.
@@ -16,4 +16,4 @@ The first version of Ferro, a light two-panel file manager for Linux, for the de
 
 ### Good to know
 
-- On servers you can look around and copy, but not rename, move or delete.
+- On servers you cannot move, delete or undo yet.

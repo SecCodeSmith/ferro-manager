@@ -9,6 +9,7 @@ mod menu;
 mod mouse;
 mod names;
 mod options;
+mod server_files;
 mod servers;
 
 use std::collections::VecDeque;
@@ -20,11 +21,12 @@ use std::time::{Duration, Instant};
 use ferro_common::ask::{self, Look};
 use ferro_common::bindings::Bindings;
 use ferro_common::options::Options;
+use ferro_common::server::Saving;
 use ferro_common::shell::{self, Line};
 use ferro_common::work::{About, Meter, RunningJob};
 use ferro_common::{format, home, text};
 use ferro_core::Engine;
-use ferro_remote::{Connection, Keys, Place, Settings};
+use ferro_remote::{Connection, Keys, Place, SaveError, Settings, WorkingCopy};
 use ratatui::crossterm::event::{
     KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
 };
@@ -95,6 +97,12 @@ pub struct App {
     pub jobs: Vec<Running>,
     note: Option<(String, Instant)>,
     outside: Option<Outside>,
+    /// A file of a server that the program in the terminal has open.
+    opened: Option<WorkingCopy>,
+    /// Edited files that are on their way to a server.
+    saving: usize,
+    /// Edited files that wait for a new connection to their server.
+    unsaved: Vec<WorkingCopy>,
     calls: (Sender<Call>, Receiver<Call>),
     /// Calls that have not come back yet.
     waiting: usize,
@@ -131,6 +139,9 @@ impl App {
             jobs: Vec::new(),
             note: None,
             outside: None,
+            opened: None,
+            saving: 0,
+            unsaved: Vec::new(),
             calls: channel(),
             waiting: 0,
             watched: Instant::now(),
@@ -202,7 +213,7 @@ impl App {
     }
 
     pub fn is_done(&self) -> bool {
-        self.closing && self.jobs.is_empty()
+        self.closing && self.jobs.is_empty() && self.saving == 0
     }
 
     // ----- Messages -----

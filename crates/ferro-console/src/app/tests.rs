@@ -9,6 +9,7 @@ use tempfile::TempDir;
 
 use super::folders::parse_mounts;
 use super::*;
+use crate::server::Server;
 
 /// The app with two folders, without a real terminal.
 struct Test {
@@ -497,4 +498,115 @@ fn view_and_edit() {
     test.keys(&[KeyCode::F(4)]);
     assert_eq!(test.app.take_terminal_work(), None);
     assert_eq!(test.app.note(), Some("photos is a folder. Enter opens it."));
+}
+
+/// The app with the home folder of a server in its first panel.
+fn on_server() -> (Test, Server) {
+    let (mut test, server) = (Test::new(), Server::start());
+    fs::write(server.path("home/a.conf"), "old").unwrap();
+    fs::create_dir(server.path("home/folder")).unwrap();
+    test.app.use_connection(server.open());
+    test.settle();
+    (test, server)
+}
+
+/// Runs what the app gives to the terminal, as if a person had used the editor.
+fn run_editor(test: &mut Test) {
+    let Some(Outside::Run(line, folder)) = test.app.take_terminal_work() else {
+        panic!("no editor: {} {:?}", test.title(), test.app.note())
+    };
+    let status = std::process::Command::new("sh").args(["-c", &line]).current_dir(folder).status();
+    assert!(status.unwrap().success());
+    test.app.handle_command_end(None);
+    test.settle();
+}
+
+/// Scenario: Rename on a server
+/// Scenario: New folder on a server
+/// Scenario: New name is in use on a server
+#[test]
+fn names_on_server() {
+    let (mut test, server) = on_server();
+    test.on("a.conf");
+    test.keys(&[KeyCode::F(2)]);
+    test.keys(&[KeyCode::Backspace; 6]);
+    test.type_text("folder");
+    test.keys(&[KeyCode::Enter]);
+    assert_eq!(test.title(), "Rename a.conf");
+    assert!(test.screen().contains("already in use"));
+    test.keys(&[KeyCode::Backspace; 6]);
+    test.type_text("b.conf");
+    test.keys(&[KeyCode::Enter]);
+    assert_eq!(test.app.note(), Some("Renamed a.conf to b.conf on Test."));
+    assert_eq!(fs::read_to_string(server.path("home/b.conf")).unwrap(), "old");
+    assert_eq!(test.app.active_panel().selected(), [server.path("home/b.conf")]);
+
+    test.keys(&[KeyCode::F(7)]);
+    test.type_text("My work");
+    test.keys(&[KeyCode::Enter]);
+    assert_eq!(test.app.note(), Some("Created the folder My work on Test."));
+    assert!(server.path("home/My work").is_dir());
+    assert_eq!(test.app.active_panel().selected(), [server.path("home/My work")]);
+}
+
+/// Scenario: View a file on a server
+/// Scenario: Save an edited file
+/// Scenario: File was changed on the server meanwhile
+/// Scenario: The copy is cleaned up
+#[test]
+fn edit_on_server() {
+    let (mut test, server) = on_server();
+    let copies = |test: &Test| fs::read_dir(test.root.join("state/edit")).unwrap().count();
+    let open = |test: &mut Test, program: &str| {
+        test.on("a.conf");
+        test.app.show_file(Some(program.into()), "");
+        test.settle();
+    };
+    open(&mut test, "grep -q old");
+    run_editor(&mut test);
+    assert_eq!(copies(&test), 0);
+
+    open(&mut test, "sed -i s/old/new/");
+    run_editor(&mut test);
+    assert_eq!(test.app.note(), Some("Saved a.conf on Test."));
+    assert_eq!(fs::read_to_string(server.path("home/a.conf")).unwrap(), "new");
+    assert_eq!(copies(&test), 0);
+
+    open(&mut test, "sed -i s/new/mine/");
+    fs::write(server.path("home/a.conf"), "from somebody else").unwrap();
+    run_editor(&mut test);
+    assert_eq!(test.title(), "a.conf was changed on Test meanwhile");
+    test.keys(&[KeyCode::Enter]);
+    assert_eq!(test.app.note(), Some("Saved a (2).conf on Test."));
+    assert_eq!(fs::read_to_string(server.path("home/a.conf")).unwrap(), "from somebody else");
+    assert_eq!(fs::read_to_string(server.path("home/a (2).conf")).unwrap(), "mine");
+
+    open(&mut test, "echo more >>");
+    fs::write(server.path("home/a.conf"), "again").unwrap();
+    run_editor(&mut test);
+    test.keys(&[KeyCode::Esc]);
+    assert_eq!(fs::read_to_string(server.path("home/a.conf")).unwrap(), "again");
+    assert_eq!(copies(&test), 1);
+
+    test.on("folder");
+    test.keys(&[KeyCode::F(4)]);
+    assert!(test.screen().contains("is a folder"));
+}
+
+/// Scenario: Connection is lost while editing
+#[test]
+fn lost_while_editing() {
+    let (mut test, server) = on_server();
+    test.on("a.conf");
+    test.app.show_file(Some("sed -i s/old/mine/".into()), "");
+    test.settle();
+    test.app.connections[0].close();
+    run_editor(&mut test);
+    assert_eq!(test.title(), "a.conf was not saved on Test");
+    assert!(test.screen().contains("Connect again"));
+    test.keys(&[KeyCode::Enter]);
+    test.app.use_connection(server.open());
+    test.settle();
+    assert_eq!(test.app.note(), Some("Saved a.conf on Test."));
+    assert_eq!(fs::read_to_string(server.path("home/a.conf")).unwrap(), "mine");
 }

@@ -178,6 +178,12 @@ pub struct Connection {
     lost: AtomicBool,
 }
 
+impl std::fmt::Debug for Connection {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_tuple("Connection").field(&self.profile.address()).finish()
+    }
+}
+
 impl Drop for Connection {
     fn drop(&mut self) {
         // Saying goodbye can wait for the network, and the caller may be the window.

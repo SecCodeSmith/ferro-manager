@@ -24,7 +24,7 @@ pub(super) fn user() -> String {
 
 impl App {
     /// The open connection to this address, unless it was lost.
-    fn opened_as(&self, profile: &Profile) -> Option<Arc<Connection>> {
+    pub(super) fn opened_as(&self, profile: &Profile) -> Option<Arc<Connection>> {
         let same = |c: &&Arc<Connection>| c.profile().address() == profile.address();
         self.connections.iter().filter(same).find(|c| !c.is_lost()).cloned()
     }
@@ -199,7 +199,7 @@ impl App {
     }
 
     /// Runs slow work behind a dialog with a cancel button. After a cancel nothing happens.
-    fn wait_for<T: Send + 'static>(
+    pub(super) fn wait_for<T: Send + 'static>(
         &mut self,
         title: &str,
         work: impl FnOnce() -> T + Send + 'static,
@@ -299,7 +299,7 @@ impl App {
         );
     }
 
-    fn use_connection(&mut self, connection: Arc<Connection>) {
+    pub(super) fn use_connection(&mut self, connection: Arc<Connection>) {
         let address = connection.profile().address();
         let lost =
             |other: &Arc<Connection>| other.profile().address() == address && other.is_lost();
@@ -321,6 +321,7 @@ impl App {
             self.active_panel().open_place(Place::on(&connection, connection.first_folder()));
         }
         self.show_note(&format!("Connected to {}.", connection.profile().name));
+        self.save_waiting_files(&connection);
     }
 
     // ----- Closing -----

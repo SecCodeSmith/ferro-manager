@@ -1,7 +1,7 @@
 //! The entry point of the library.
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError, mpsc};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -62,6 +62,13 @@ pub struct Interrupted {
 #[derive(Debug, Clone)]
 pub struct Engine {
     config: Arc<Config>,
+}
+
+impl Engine {
+    /// The folder where Ferro keeps what must survive a crash.
+    pub fn state_dir(&self) -> &Path {
+        &self.config.state_dir
+    }
 }
 
 /// Numbers grow with time and are never used twice by this process.

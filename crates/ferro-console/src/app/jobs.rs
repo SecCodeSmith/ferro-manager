@@ -11,6 +11,8 @@ use ferro_core::{
     Report, Request,
 };
 
+use ferro_remote::Place;
+
 use super::{App, Running};
 use crate::dialog::Dialog;
 use crate::panel::Panel;
@@ -238,7 +240,7 @@ impl App {
             return self.recover_jobs();
         }
         if let Some(path) = about.new_path().filter(|_| report.done() > 0) {
-            self.active_panel().show_item(path);
+            self.active_panel().show_item(&Place::local(path));
         }
         let undo = id.is_some() && about.kind.can_undo() && report.done() > 0;
         let text =

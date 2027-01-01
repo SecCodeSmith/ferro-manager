@@ -1,7 +1,6 @@
 //! Copying between this computer and a server.
 
 use std::collections::VecDeque;
-use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 
@@ -12,7 +11,7 @@ use ferro_core::{
 
 use crate::files::random_name;
 use crate::place::Place;
-use crate::storage::{Info, SourceStorage, TargetStorage};
+use crate::storage::{Info, SourceStorage, TargetStorage, find_free_path, replace_in_steps};
 
 #[derive(Default)]
 struct Control {
@@ -340,7 +339,7 @@ impl Worker {
                         Err(reason) => return Err(reason),
                     },
                     Way::Replace(path) => {
-                        self.replace_file(&part, path, &folder.join(name("old")?))?;
+                        replace_in_steps(&*self.to, &part, path, &folder.join(name("old")?))?;
                         return Ok(path.clone());
                     }
                 }
@@ -394,26 +393,6 @@ impl Worker {
         Ok(())
     }
 
-    /// Puts the old file aside before the new one gets its name, so one of them always exists.
-    fn replace_file(&self, part: &Path, target: &Path, aside: &Path) -> Result<(), Reason> {
-        self.to.rename_without_replacing(target, aside)?;
-        if let Err(reason) = self.to.rename_without_replacing(part, target) {
-            return match self.to.rename_without_replacing(aside, target) {
-                Ok(()) => Err(reason),
-                Err(_) => Err(Reason::System(format!(
-                    "{reason}. The old file is now named {}",
-                    aside.display()
-                ))),
-            };
-        }
-        self.to.remove_file(aside).map_err(|reason| {
-            Reason::System(format!(
-                "the new file is there, but the old one is left as {}: {reason}",
-                aside.display()
-            ))
-        })
-    }
-
     fn decide_conflict(
         &mut self,
         source: &Path,
@@ -432,21 +411,12 @@ impl Worker {
             })?,
         };
         match answer {
-            Answer::KeepBoth => self.find_free_name(target, info.0.kind == Kind::Folder),
+            Answer::KeepBoth => {
+                find_free_path(&*self.to, target, info.0.kind == Kind::Folder).map(Way::Use)
+            }
             Answer::ReplacePermanently if files => Ok(Way::Replace(target.into())),
             _ => Err(Reason::Chosen),
         }
-    }
-
-    fn find_free_name(&self, target: &Path, folder: bool) -> Result<Way, Reason> {
-        let name = target.file_name().unwrap_or(OsStr::new("file"));
-        for number in 2..10_000 {
-            let path = target.with_file_name(ferro_core::numbered(name, number, folder, 0));
-            if self.to.read_info(&path)?.is_none() {
-                return Ok(Way::Use(path));
-            }
-        }
-        Err(Reason::Exists)
     }
 
     fn ask(&mut self, question: Question) -> Result<Answer, Reason> {

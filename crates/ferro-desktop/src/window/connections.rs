@@ -124,7 +124,7 @@ impl KeyChoice {
 impl App {
     /// The open connection to this address, unless it was lost. Name and login can be edited while
     /// it is open.
-    fn opened_as(&self, profile: &Profile) -> Option<Arc<Connection>> {
+    pub(super) fn opened_as(&self, profile: &Profile) -> Option<Arc<Connection>> {
         let all = self.connections.borrow();
         all.iter().find(|c| c.profile().address() == profile.address() && !c.is_lost()).cloned()
     }
@@ -382,7 +382,7 @@ impl App {
     }
 
     /// Runs slow work behind a sheet with a cancel button. Nothing comes back after a cancel.
-    async fn wait_for<T: Send + 'static>(
+    pub(super) async fn wait_for<T: Send + 'static>(
         self: &Rc<Self>,
         title: &str,
         work: impl FnOnce() -> Result<T, Error> + Send + 'static,
@@ -526,6 +526,7 @@ impl App {
         }
         self.active_panel().focus();
         self.show_note(&format!("Connected to {name}."), None);
+        self.retry_waiting_files(&connection);
     }
 
     // ----- Closing -----

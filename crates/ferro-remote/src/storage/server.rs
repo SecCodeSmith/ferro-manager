@@ -23,6 +23,13 @@ impl ServerStorage {
         Box::new(ServerFile { file, server: Arc::clone(&self.0) })
     }
 
+    /// Empties an existing file for new content. Its owner and permissions stay.
+    pub(crate) fn open_for_rewriting(&self, path: &Path) -> Result<Box<dyn FileWriter>, Reason> {
+        let flags = OpenFlags::WRITE | OpenFlags::TRUNCATE;
+        let file = self.0.sftp()?.open_mode(path, flags, 0, OpenType::File);
+        Ok(self.keep_open(file.map_err(|e| self.0.explain_error(&e))?))
+    }
+
     /// Older servers say only "failure" when a name is in use.
     fn explain_failure(&self, path: &Path, error: &ssh2::Error) -> Reason {
         let reason = self.0.explain_error(error);

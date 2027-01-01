@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use ferro_remote::Place;
 
-use crate::ask::{COPY_TO_OPEN, ONE_ITEM};
+use crate::ask::ONE_ITEM;
 use crate::format;
 
 /// More would make the window slow.
@@ -29,11 +29,12 @@ pub fn choose_one(selected: Vec<PathBuf>) -> Result<PathBuf, String> {
     <[PathBuf; 1]>::try_from(selected).map(|[path]| path).map_err(|_| ONE_ITEM.into())
 }
 
-/// The selected file, if it can be viewed and edited. A pipe would block for ever.
+/// The selected file, if it can be viewed and edited. A pipe would block for ever. A file on a
+/// server is checked when it is read, because that can take a while.
 pub fn choose_file(place: &Place, selected: Vec<PathBuf>) -> Result<PathBuf, String> {
     let path = choose_one(selected)?;
     if !place.is_local() {
-        return Err(COPY_TO_OPEN.into());
+        return Ok(path);
     }
     let name = format::name(&path);
     match std::fs::metadata(&path) {
@@ -44,16 +45,20 @@ pub fn choose_file(place: &Place, selected: Vec<PathBuf>) -> Result<PathBuf, Str
     }
 }
 
-pub fn read_beginning(path: &Path) -> Result<Beginning, String> {
-    read_up_to(path, LIMIT)
+/// Reads the beginning of a file here or on a server.
+pub fn read_beginning(place: &Place) -> Result<Beginning, String> {
+    read_up_to(place, LIMIT)
 }
 
-fn read_up_to(path: &Path, limit: usize) -> Result<Beginning, String> {
-    let name = format::name(path);
-    let mut bytes = Vec::new();
-    let file = std::fs::File::open(path);
-    file.and_then(|file| file.take(limit as u64 + 1).read_to_end(&mut bytes))
-        .map_err(|e| format!("{name} cannot be read: {e}"))?;
+fn read_up_to(place: &Place, limit: usize) -> Result<Beginning, String> {
+    let name = format::name(&place.path);
+    // One byte more shows that there is more.
+    let most = limit as u64 + 1;
+    let bytes = match &place.server {
+        Some(server) => server.read_beginning(&place.path, most).map_err(|e| e.to_string()),
+        None => read_local(&place.path, most).map_err(|e| e.to_string()),
+    };
+    let mut bytes = bytes.map_err(|reason| format!("{name} cannot be read: {reason}"))?;
     if bytes.contains(&0) {
         return Err(format!("{name} is not a text. Enter opens it with its program."));
     }
@@ -65,6 +70,12 @@ fn read_up_to(path: &Path, limit: usize) -> Result<Beginning, String> {
         bytes.truncate(cut.map_or(limit, |e| e.valid_up_to()));
     }
     Ok(Beginning { text: break_long_lines(&String::from_utf8_lossy(&bytes)), has_more })
+}
+
+fn read_local(path: &Path, most: u64) -> std::io::Result<Vec<u8>> {
+    let mut bytes = Vec::new();
+    std::fs::File::open(path)?.take(most).read_to_end(&mut bytes)?;
+    Ok(bytes)
 }
 
 fn break_long_lines(text: &str) -> String {
@@ -122,7 +133,7 @@ mod tests {
         let path = dir.path().join("a");
         std::fs::write(&path, "one\ntwö").unwrap();
         let read = |limit| {
-            let beginning = read_up_to(&path, limit).unwrap();
+            let beginning = read_up_to(&Place::local(&path), limit).unwrap();
             (beginning.text, beginning.has_more)
         };
         assert_eq!(read(100), ("one\ntwö".into(), false));
@@ -140,7 +151,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("a.png");
         std::fs::write(&path, b"\x89PNG\0\0").unwrap();
-        assert!(read_beginning(&path).unwrap_err().contains("a.png is not a text"));
+        assert!(read_beginning(&Place::local(&path)).unwrap_err().contains("a.png is not a text"));
         let here = Place::local(dir.path());
         let choose = |paths: Vec<PathBuf>| choose_file(&here, paths);
         assert_eq!(choose(vec![path.clone()]), Ok(path.clone()));

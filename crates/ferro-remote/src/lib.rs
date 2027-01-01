@@ -4,19 +4,25 @@
 //! a password or use a key. A [`Connection`] lists folders, and [`Transfer::start`] copies items
 //! between this computer and a server, or between two servers.
 //!
-//! The behaviour is specified in `openspec/changes/add-remote-connections`.
+//! A [`WorkingCopy`] is a file of a server that is edited here.
+//!
+//! The behaviour is specified in `openspec/changes/add-remote-connections` and
+//! `openspec/changes/add-server-functions`.
 
 mod connection;
+mod edit;
 mod error;
 mod files;
 mod hosts;
 mod keys;
+mod names;
 mod place;
 mod settings;
 mod storage;
 mod transfer;
 
 pub use connection::{Connection, Handshake, Item, connect};
+pub use edit::{SaveError, Stamp, WorkingCopy};
 pub use error::Error;
 pub use hosts::Trust;
 pub use keys::{Authorized, Key, Keys};

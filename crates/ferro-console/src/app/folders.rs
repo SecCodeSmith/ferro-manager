@@ -17,7 +17,7 @@ impl App {
         if entry.folder {
             panel.open_path(path);
         } else if !panel.place.is_local() {
-            self.show_note(ask::COPY_TO_OPEN);
+            self.show_note(ask::VIEW_OR_EDIT);
         } else if ["WAYLAND_DISPLAY", "DISPLAY"].iter().any(|v| std::env::var_os(v).is_some()) {
             self.open_with_desktop(&path);
         } else {
@@ -38,6 +38,9 @@ impl App {
         let Some(name) = path.to_str() else {
             return self.show_note("Rename the file first: its name has unknown characters.");
         };
+        if let Some(server) = place.server {
+            return self.show_server_file(&server, path, program);
+        }
         let line = format!("{program} {}", shell::quote_word(name));
         self.outside = Some(Outside::Run(line, place.path));
     }

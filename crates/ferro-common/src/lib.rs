@@ -8,6 +8,7 @@ pub mod format;
 pub mod list;
 pub mod menu;
 pub mod options;
+pub mod server;
 pub mod shell;
 pub mod text;
 pub mod trail;

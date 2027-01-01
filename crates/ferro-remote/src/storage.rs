@@ -6,6 +6,7 @@
 mod local;
 mod server;
 
+use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
 use ferro_core::{FileInfo, Reason};
@@ -49,6 +50,47 @@ pub(crate) trait TargetStorage: Storage {
 
     /// Sets permissions and time. The content is what counts, so an error is not reported.
     fn apply_info(&self, path: &Path, info: &Info);
+}
+
+/// Puts the old file aside before the new one gets its name, so one of them always exists.
+pub(crate) fn replace_in_steps(
+    storage: &(impl TargetStorage + ?Sized),
+    part: &Path,
+    target: &Path,
+    aside: &Path,
+) -> Result<(), Reason> {
+    storage.rename_without_replacing(target, aside)?;
+    if let Err(reason) = storage.rename_without_replacing(part, target) {
+        return match storage.rename_without_replacing(aside, target) {
+            Ok(()) => Err(reason),
+            Err(_) => Err(Reason::System(format!(
+                "{reason}. The old file is now named {}",
+                aside.display()
+            ))),
+        };
+    }
+    storage.remove_file(aside).map_err(|reason| {
+        Reason::System(format!(
+            "the new file is there, but the old one is left as {}: {reason}",
+            aside.display()
+        ))
+    })
+}
+
+/// A similar path that nothing uses, such as `report (2).pdf`.
+pub(crate) fn find_free_path(
+    storage: &(impl Storage + ?Sized),
+    target: &Path,
+    is_folder: bool,
+) -> Result<PathBuf, Reason> {
+    let name = target.file_name().unwrap_or(OsStr::new("file"));
+    for number in 2..10_000 {
+        let path = target.with_file_name(ferro_core::numbered(name, number, is_folder, 0));
+        if storage.read_info(&path)?.is_none() {
+            return Ok(path);
+        }
+    }
+    Err(Reason::Exists)
 }
 
 /// An open file that is read from the beginning to the end.

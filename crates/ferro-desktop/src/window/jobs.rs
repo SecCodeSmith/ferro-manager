@@ -199,7 +199,7 @@ impl App {
             return;
         }
         if let Some(path) = about.new_path().filter(|_| report.done() > 0) {
-            self.active_panel().show_item(path);
+            self.active_panel().show_item(&Place::local(path));
         }
         let undo = id.filter(|_| about.kind.can_undo() && report.done() > 0);
         self.show_note(

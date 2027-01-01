@@ -8,6 +8,10 @@ impl App {
     }
 
     pub(super) fn handle_close(self: &Rc<Self>) -> glib::Propagation {
+        if !self.closing.get() && !self.leaves_files.get() && self.has_unsaved_files() {
+            self.ask_about_unsaved_files();
+            return glib::Propagation::Stop;
+        }
         if !self.closing.get() && !self.is_busy() && self.options.borrow().confirm_exit {
             let mut sheet = Sheet::new("Close Ferro?", "");
             sheet.button(&self.sheets, "Cancel", Look::Plain, || {});
@@ -24,6 +28,7 @@ impl App {
         }
         if self.closing.get() || !self.is_busy() {
             let places = self.panels.each_ref().map(|panel| panel.place());
+            self.edited.borrow_mut().clear();
             self.options.borrow_mut().save_folders(places, &self.options_file);
             return glib::Propagation::Proceed;
         }

@@ -25,7 +25,7 @@ Creating a folder, renaming, and looking into a file are needed every day. Witho
 
 ## Out of scope
 
-- The same on servers. That is a change of its own, because nothing there can be undone.
+- The same on servers. That is the change `add-server-functions`, because nothing there can be undone.
 - Renaming several items at once, and an editor inside Ferro.
 
 ## Impact

@@ -464,12 +464,18 @@ pub(crate) fn plan(request: Request) -> Result<Plan, Error> {
     }
 }
 
-/// The path of a name in a folder, if the name is possible and nothing has it.
-fn find_unused_path(folder: &Path, name: &OsStr) -> Result<PathBuf, Error> {
+/// Refuses a name that no item can have.
+pub fn check_name(name: &OsStr) -> Result<(), Error> {
     let bytes = name.as_encoded_bytes();
     if matches!(bytes, b"" | b"." | b"..") || bytes.contains(&b'/') || bytes.contains(&0) {
         return Err(Error::BadName(name.to_os_string()));
     }
+    Ok(())
+}
+
+/// The path of a name in a folder, if the name is possible and nothing has it.
+fn find_unused_path(folder: &Path, name: &OsStr) -> Result<PathBuf, Error> {
+    check_name(name)?;
     let path = folder.join(name);
     match fsx::find_ident(&path) {
         Ok(None) => Ok(path),

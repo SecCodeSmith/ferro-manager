@@ -7,6 +7,9 @@ mod dialog;
 mod draw;
 mod input;
 mod panel;
+#[cfg(test)]
+#[path = "../../ferro-remote/tests/common/mod.rs"]
+mod server;
 mod terminal;
 
 use std::process::ExitCode;

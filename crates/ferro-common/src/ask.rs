@@ -16,9 +16,9 @@ pub const NOT_ON_SERVER: &str = "Deleting on a server is not possible yet. Nothi
 pub const NO_MOVE_ON_SERVER: &str = "Moving is not possible with a server yet. Copy instead.";
 pub const ONLY_CD_ON_SERVER: &str =
     "On a server only cd works. Commands can run only on this computer.";
-pub const COPY_TO_OPEN: &str = "Copy the file to this computer to open it.";
-pub const NO_NAMES_ON_SERVER: &str =
-    "Creating folders and renaming on a server are not possible yet. Nothing was changed.";
+pub const VIEW_OR_EDIT: &str =
+    "Use View or Edit for a file on a server. To open it with its program, copy it here first.";
+pub const SAVED_BY_ITSELF: &str = "When you save it there, Ferro saves it on the server.";
 pub const ONE_ITEM: &str = "Select one item for this.";
 pub const USED_ONCE: &str = "It is used once and not saved.";
 pub const STILL_RUNNING: &str =

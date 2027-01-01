@@ -10,6 +10,7 @@ mod keys;
 mod menu;
 mod names;
 mod options;
+mod server_files;
 mod view;
 
 use std::cell::{Cell, RefCell};
@@ -25,7 +26,7 @@ use ferro_core::{
     Config, Engine, Error, Interrupted, Job, JobKind, Options as JobOptions, Outcome, Plan, Report,
     Request,
 };
-use ferro_remote::{Connection, Keys, Settings};
+use ferro_remote::{Connection, Keys, Place, Settings};
 use gtk::prelude::*;
 use gtk::{gdk, gio, glib};
 
@@ -56,6 +57,14 @@ struct App {
     connections: RefCell<Vec<Arc<Connection>>>,
     settings: Settings,
     keys: Keys,
+    /// Files of servers that an editor has open.
+    edited: RefCell<Vec<server_files::Edited>>,
+    /// Edited files that are on their way to a server.
+    saving: Cell<usize>,
+    /// A timer looks at the edited files.
+    watching: Cell<bool>,
+    /// The person knows that edited files are not on their server.
+    leaves_files: Cell<bool>,
     bindings: RefCell<Bindings>,
     /// Tells about new disks only as long as it is kept.
     disks: RefCell<Option<gio::VolumeMonitor>>,
@@ -131,6 +140,10 @@ pub fn open(app: &gtk::Application, folders: &[PathBuf]) {
         connections: RefCell::default(),
         settings: Settings::new(&glib::user_config_dir().join("ferro")),
         keys: Keys::new(home.join(".ssh")),
+        edited: RefCell::default(),
+        saving: Cell::new(0),
+        watching: Cell::new(false),
+        leaves_files: Cell::new(false),
         bindings: RefCell::default(),
         disks: RefCell::default(),
     });

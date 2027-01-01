@@ -63,6 +63,9 @@ impl App {
         if let Some(problem) = problem {
             self.show_note(&problem);
         }
+        if let Some(copy) = self.opened.take().filter(WorkingCopy::has_changes) {
+            self.save_on_server(copy, Saving::IfUnchanged);
+        }
         self.panels.iter_mut().for_each(Panel::refresh);
     }
 }

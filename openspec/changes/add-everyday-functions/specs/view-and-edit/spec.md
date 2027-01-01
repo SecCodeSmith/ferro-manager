@@ -32,8 +32,8 @@ F4 SHALL open the selected file in the text editor of the person. Ferro has no e
 
 ### Requirement: Only files
 
-Viewing and editing MUST work only with files on this computer.
+Viewing and editing MUST work only with files. Files on a server are defined in `server-edit`.
 
 #### Scenario: Not a file
-- **WHEN** a folder, a pipe or an item on a server is selected
+- **WHEN** a folder or a pipe is selected
 - **THEN** no program starts, and Ferro says why

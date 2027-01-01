@@ -393,7 +393,7 @@ impl Panel {
             self.open_path(path);
         } else if !self.place.borrow().is_local() {
             if let Some(call) = &*self.on_note.borrow() {
-                call(ask::COPY_TO_OPEN);
+                call(ask::VIEW_OR_EDIT);
             }
         } else {
             let window = self.root.root().and_downcast::<gtk::Window>();
@@ -471,8 +471,26 @@ impl Panel {
     }
 
     fn show_place(self: &Rc<Self>, place: Place, then: Then) {
+        let is_slow = !place.is_local();
         *self.place.borrow_mut() = place;
+        if is_slow {
+            self.hide_rows();
+        }
         self.start_reading(then);
+    }
+
+    /// The answer of a server can take a while, and the old rows belong to another folder.
+    fn hide_rows(&self) {
+        let has_focus = self.has_focus();
+        self.had_focus.set(self.had_focus.get() || has_focus);
+        self.message.set_text("Reading the folder…");
+        self.content.set_visible_child_name("message");
+        if has_focus {
+            // GTK would give it to the other panel, and the next key would work there.
+            self.blank.grab_focus();
+        }
+        self.store.remove_all();
+        self.free.set_text("");
     }
 
     /// Reads the folder again soon. Many changes at once lead to one read.
@@ -491,10 +509,9 @@ impl Panel {
     }
 
     /// Reads the folder again and selects this item, if it is here.
-    pub fn show_item(self: &Rc<Self>, path: &Path) {
-        if self.place().is_local()
-            && path.parent() == Some(&self.path())
-            && let Some(name) = path.file_name()
+    pub fn show_item(self: &Rc<Self>, item: &Place) {
+        if item.parent().is_some_and(|folder| folder == self.place())
+            && let Some(name) = item.path.file_name()
         {
             self.start_reading(Then::Name(name.to_os_string()));
         }
@@ -512,14 +529,6 @@ impl Panel {
             match place.server {
                 Some(_) => *self.monitor.borrow_mut() = None,
                 None => self.watch_folder(&place.path),
-            }
-            if !place.is_local() {
-                // The answer can take a while, and the old rows belong to another folder.
-                self.had_focus.set(self.had_focus.get() || self.has_focus());
-                self.store.remove_all();
-                self.free.set_text("");
-                self.message.set_text("Reading the folder…");
-                self.content.set_visible_child_name("message");
             }
         }
         let panel = Rc::clone(self);
