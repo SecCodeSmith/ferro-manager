@@ -45,7 +45,8 @@ fn create(server: &Server, names: &[&str]) -> bool {
     let folder = server.there("home/odd");
     let folder = folder.to_str().unwrap();
     let script = r#"cd "$1" && shift && for name; do
-        name=$(printf "%b" "$name") && mkdir -p -- "$(dirname -- "$name")" &&
+        name=$(printf "%b" "$name") || exit 1
+        case $name in */*) mkdir -p -- "${name%/*}" ;; esac
         printf "%s" "$name" > "$name" && [ "$(ls -A | wc -l)" != 0 ] || exit 1; done"#;
     fs::create_dir_all(server.path("home/odd")).unwrap();
     succeeds("bash", &[&["-c", script, "bash", folder], names].concat())

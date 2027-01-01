@@ -106,8 +106,13 @@ impl Test {
 
     /// Reads an item in the trash by its earlier path. Windows gives the items other names there.
     fn read_trash(&self, path: &str) -> String {
-        let (path, entries) = (self.root.join(path), self.app.engine.trash(&[]));
-        let entry = entries.into_iter().find(|entry| entry.original == path);
+        let path = self.root.join(path);
+        // The trash knows the real folder, and the one of the test can have a short name.
+        let real = |path: &Path| {
+            path.parent().unwrap().canonicalize().unwrap().join(path.file_name().unwrap())
+        };
+        let entries = self.app.engine.trash(&[]);
+        let entry = entries.into_iter().find(|entry| real(&entry.original) == real(&path));
         entry.map_or("missing".into(), |entry| fs::read_to_string(entry.stored).unwrap())
     }
 }
