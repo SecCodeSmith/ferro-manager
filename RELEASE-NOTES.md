@@ -1,5 +1,29 @@
 # Release notes
 
+## 0.1.4
+
+Ferro can now lend its connection to a server to other programs: VS Code, every program through a drive, and your browser or player. This is off at first. Press F9, S, S to switch it on.
+
+### New
+
+- Open a folder of a server in VS Code with F9, C, V. VS Code needs no login of its own. The first time, Ferro asks before it adds its extension.
+- Make a folder of a server a drive with F9, C, M, so that every program can use it. F9, C, U removes it.
+- F3 and Enter show pictures, videos and music of a server without copying them first. The desktop app shows pictures itself, also with sharing off.
+- Space selects files, like Insert.
+- Both apps have arguments: `--connect` opens a server, and `--help` shows all of them.
+- Linux: the package `ferro-ui` has only the desktop app.
+
+### Fixed
+
+- Linux: on KDE Plasma the window had no buttons to minimize, maximize and close.
+
+### Good to know
+
+- Drives and VS Code work only while Ferro is open.
+- The terminal, the search over all files and most language tools of VS Code do not work in a folder that Ferro opens there. Map the folder as a drive and open the drive in VS Code for these.
+- Linux: drives need gvfs or kio-fuse, which GNOME and KDE Plasma normally have.
+- Windows: nobody has tried the drives on a real computer yet. Windows opens files on them only up to 50 MB.
+
 ## 0.1.3
 
 The downloads for Linux are smaller. The ones with only the terminal app are now below 1 MB. Ferro works as before.
