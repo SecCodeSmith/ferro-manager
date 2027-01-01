@@ -85,6 +85,8 @@ Release builds are made to be small: about 3 MB for each app.
 
 ## Start with folders or a server
 
+On Linux `fe` starts the terminal app and `fe-ui` the desktop app. The long names are `ferro-console` and `ferro`.
+
 Both apps take the same arguments. `--help` shows all of them:
 
 ```bash

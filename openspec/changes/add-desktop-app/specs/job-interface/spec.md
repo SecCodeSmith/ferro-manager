@@ -69,3 +69,11 @@ At start, the interface SHALL recover interrupted jobs and MUST offer to continu
 #### Scenario: Start after a crash
 - **WHEN** Ferro starts and an interrupted job exists
 - **THEN** its finished and remaining items are shown, and nothing continues without an answer
+
+### Requirement: Readable with every theme
+
+The desktop app SHALL use its own colours with every theme of the desktop.
+
+#### Scenario: The desktop has its own theme
+- **WHEN** the theme of the desktop colours texts, such as Breeze on KDE Plasma
+- **THEN** every text in Ferro stays readable, also behind an open question

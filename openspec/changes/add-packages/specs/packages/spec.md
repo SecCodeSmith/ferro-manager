@@ -14,6 +14,10 @@ A release SHALL have `.deb`, `.rpm` and `.tar.xz` files, with both apps, with on
 - **WHEN** a person installs the package `ferro` on a fresh system
 - **THEN** both apps start, and the desktop app is in the menu
 
+#### Scenario: Short commands
+- **WHEN** a person types `fe` or `fe-ui` in a terminal on Linux
+- **THEN** the app for the terminal or the one for the desktop starts
+
 #### Scenario: Computer without a desktop
 - **WHEN** a person installs the package `ferro-console`
 - **THEN** the app for the terminal starts, and GTK is not needed

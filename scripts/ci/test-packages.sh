@@ -27,16 +27,21 @@ else
 fi
 add /packages/ferro-console[-_][0-9]*.$kind
 ferro-console --version
+fe --version
 ! command -v ferro
+! command -v fe-ui
 # The package with the other app can be next to it.
 add /packages/ferro-ui[-_][0-9]*.$kind
 ferro --help | grep -- --connect
+fe-ui --version
 ferro-console --version
 test -s /usr/share/applications/io.github.seccodesmith.Ferro.desktop
 # The package with both apps takes the place of the small ones.
 add /packages/ferro[-_][0-9]*.$kind
 ferro --version
 ferro-console --version
+fe --version
+fe-ui --version
 ! ldd /usr/bin/ferro /usr/bin/ferro-console | grep "not found"
 test -s /usr/share/applications/io.github.seccodesmith.Ferro.desktop
 test -s /usr/share/doc/ferro/LICENSES-OF-LIBRARIES.txt
@@ -44,6 +49,8 @@ test -s /usr/share/doc/ferro/LICENSES-OF-LIBRARIES.txt
 remove ferro
 ! test -e /usr/bin/ferro
 ! test -e /usr/bin/ferro-console
+! test -L /usr/bin/fe
+! test -L /usr/bin/fe-ui
 '
 logs=$(mktemp -d)
 trap 'rm -rf "$logs"' EXIT

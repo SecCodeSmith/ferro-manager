@@ -30,10 +30,21 @@ documents() { # folder, then crates
     chmod 644 "$folder/LICENSES-OF-LIBRARIES.txt"
 }
 
+# The short commands: "fe" for the terminal and "fe-ui" for the desktop.
+add_short_names() { # folder, apps
+    for app in $2; do
+        case $app in
+            ferro-console) ln -s ferro-console "$1/fe" ;;
+            ferro) ln -s ferro "$1/fe-ui" ;;
+        esac
+    done
+}
+
 pack_archive() { # name, apps
     local folder="$work/$1-$version-x86_64-linux"
     cp -r "$work/documents/$1" "$folder"
     for app in $2; do install -m 755 "target/release/$app" "$folder/"; done
+    add_short_names "$folder" "$2"
     XZ_OPT=-9e tar -C "$work" --owner=0 --group=0 --numeric-owner -cJf "$out/${folder##*/}.tar.xz" "${folder##*/}"
 }
 
@@ -41,6 +52,7 @@ pack_archive() { # name, apps
 make_root() { # name, apps
     local root="$work/root/$1"
     for app in $2; do install -D -m 755 -t "$root/usr/bin" "target/release/$app"; done
+    add_short_names "$root/usr/bin" "$2"
     install -d "$root/usr/share/doc/$1"
     install -m 644 -t "$root/usr/share/doc/$1" "$work/documents/$1"/*
     if [ "$1" != ferro-console ]; then
@@ -94,7 +106,7 @@ $4
 cp -r "$work/root/$1/." "%{buildroot}"
 %files
 %defattr(-,root,root)
-$(cd "$work/root/$1" && find . -type f -printf '/%P\n')
+$(cd "$work/root/$1" && find . ! -type d -printf '/%P\n')
 SPEC
     rpmbuild -bb --quiet --target x86_64 --define "_topdir $work/rpm" --define "_rpmdir $out" \
         --define "_rpmfilename $1-$version-1.x86_64.rpm" --define "_binary_payload w9.xzdio" \

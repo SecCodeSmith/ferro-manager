@@ -7,6 +7,10 @@ pub fn follow_system(window: &gtk::ApplicationWindow, tell: impl Fn(bool) + 'sta
         let theme = settings.gtk_theme_name().unwrap_or_default().to_lowercase();
         settings.is_gtk_application_prefer_dark_theme() || theme.ends_with("dark")
     });
+    // Themes such as Breeze on KDE colour texts for their own surfaces, not for the ones of Ferro.
+    if let Some(settings) = gtk::Settings::default() {
+        settings.set_gtk_theme_name(Some("Default"));
+    }
     system::follow(window, move |dark| tell(dark.unwrap_or(usual)))
 }
 
