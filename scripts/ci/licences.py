@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Prints the licences of all crates inside the apps. They must go with every copy of them.
 
-  licences.py CRATE...
+  licences.py [--target TARGET] CRATE...
 """
 
 import json
@@ -9,7 +9,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-TARGET = "x86_64-unknown-linux-gnu"
+LINUX = "x86_64-unknown-linux-gnu"
 
 
 def cargo(*args):
@@ -17,13 +17,22 @@ def cargo(*args):
 
 
 def main():
-    if len(sys.argv) < 2:
+    target, names = LINUX, sys.argv[1:]
+    if names[:1] == ["--target"]:
+        target, names = "".join(names[1:2]), names[2:]
+    if not names:
         sys.exit(__doc__)
-    tree = cargo(
-        "tree", "--locked", *(arg for crate in sys.argv[1:] for arg in ("-p", crate)), "--edges", "normal", "--target", TARGET,
-        "--prefix", "none", "--no-dedupe", "--format", "{p}",
-    )  # fmt: skip
-    used = {tuple(line.split()[:2]) for line in tree.splitlines() if line.strip()}
+
+    def find_used(edges):
+        tree = cargo(
+            "tree", "--locked", *(arg for name in names for arg in ("-p", name)), "--edges", edges, "--target", target,
+            "--prefix", "none", "--no-dedupe", "--format", "{p}",
+        )  # fmt: skip
+        return {tuple(line.split()[:2]) for line in tree.splitlines() if line.strip()}
+
+    # Crates like openssl-src run only while building, but the library in them goes into the apps.
+    used = find_used("normal")
+    used |= {crate for crate in find_used("normal,build") if crate[0].endswith("-src")}
     metadata = json.loads(cargo("metadata", "--locked", "--format-version", "1"))
     crates = [
         crate
@@ -38,7 +47,7 @@ def main():
         print(f"{crate['name']} {crate['version']} ({crate['license']}) {crate['repository'] or ''}")
         # One folder deeper too: some crates contain a C library with its own licence.
         folder = Path(crate["manifest_path"]).parent
-        for path in sorted([*folder.glob("*"), *folder.glob("*/*")]):
+        for path in sorted([*folder.glob("*"), *folder.glob("*/*"), *folder.glob("src/zlib/*")]):
             if path.is_file() and path.name.upper().startswith(("LICEN", "COPYING", "NOTICE", "COPYRIGHT")):
                 text = path.read_text(errors="replace").strip()
                 texts.setdefault(text, []).append(f"{crate['name']} {crate['version']}")

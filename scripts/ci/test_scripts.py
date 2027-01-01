@@ -137,6 +137,27 @@ class RemovedTests(Repository):
         output = self.run_in(HERE / "removed-tests.py", "--compiled", listing, ok=False)
         self.assertIn("never compiled: moves", output)
 
+    def test_compiled_on_one_system(self):
+        linux, windows = self.folder / "linux", self.folder / "windows"
+        linux.write_text("tests::copies: test\n")
+        windows.write_text("tests::copies: test\ntests::moves: test\n")
+        self.run_in(HERE / "removed-tests.py", "--compiled", linux, windows)
+
+    def test_licences_of_gtk(self):
+        """Every library in the installer has a licence and a source, and the texts of Ferro's folder exist."""
+        lines = [
+            line.split(" | ")
+            for line in (ROOT / "packaging/gtk-windows.txt").read_text().splitlines()
+            if line and not line.startswith("#")
+        ]
+        self.assertTrue(lines)
+        for line in lines:
+            self.assertEqual(len(line), 5, line)
+            self.assertTrue(line[3].startswith("https://"), line)
+            for text in line[4].split(", "):
+                if text.startswith("@/"):
+                    self.assertTrue((ROOT / "packaging" / text[2:]).is_file(), text)
+
 
 class Release(Repository):
     def setUp(self):
