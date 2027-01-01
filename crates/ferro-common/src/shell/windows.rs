@@ -161,14 +161,14 @@ pub fn choose_folder(folder: &Path) -> PathBuf {
     find_usable_folder(folder).unwrap_or_else(crate::home)
 }
 
-pub(super) fn prepare_group(command: &mut Command) {
+pub fn prepare_group(command: &mut Command) {
     command.creation_flags(CREATE_NO_WINDOW);
 }
 
 type Process = CloseHandleGuard<HPROCESS>;
 
 /// A command with everything that it started.
-pub(super) struct Group {
+pub struct Group {
     id: u32,
     /// While this is open, Windows gives the number to no other program.
     process: Option<Process>,

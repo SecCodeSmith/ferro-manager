@@ -13,7 +13,7 @@ use std::time::Duration;
 
 use ferro_bridge::media;
 use ferro_common::pattern::Pattern;
-use ferro_common::tools::View;
+use ferro_common::tools::{View, archive};
 use ferro_remote::{Connection, Place};
 use gtk::prelude::*;
 use gtk::{gdk, gio, glib, pango};
@@ -21,7 +21,7 @@ use gtk::{gdk, gio, glib, pango};
 use crate::list::{Shown, read_folder};
 use crate::options::Options;
 use crate::trail::Trail;
-use crate::{ask, format, shell, slow};
+use crate::{ask, format, slow};
 use table::{Table, entry_of, leads_up, up_entry};
 
 /// What to select after a folder was read.
@@ -226,13 +226,7 @@ impl Panel {
             if let Some(panel) = weak.upgrade() {
                 let text = address.text();
                 let home = panel.home();
-                let path = match text.strip_prefix('~') {
-                    // `D:` is a folder too on Windows.
-                    _ if cfg!(windows) => shell::resolve_folder(&text, &panel.path(), &home),
-                    Some(rest) => home.join(rest.trim_start_matches('/')),
-                    None => panel.path().join(text.as_str()),
-                };
-                panel.open_path(path);
+                panel.open_path(archive::resolve_folder(&text, &panel.place(), &home));
                 panel.focus();
             }
         });
@@ -258,6 +252,12 @@ impl Panel {
 
     pub fn path(&self) -> PathBuf {
         self.place.borrow().path.clone()
+    }
+
+    /// The path for people. In an archive it is the one of the archive.
+    fn shown_path(&self) -> PathBuf {
+        let place = self.place.borrow();
+        if place.is_local() { archive::shown_path(&place.path) } else { place.path.clone() }
     }
 
     /// The folder and the computer it is on.
@@ -492,6 +492,10 @@ impl Panel {
         if entry.folder {
             drop(entry);
             self.open_path(path);
+        } else if archive::is_archive(&path) {
+            drop(entry);
+            self.selection.select_item(position, true);
+            let _ = self.root.activate_action("win.open-archive", None);
         } else if !self.place.borrow().is_local() && media::find_kind(&path).is_some() {
             // The opened row is the selected one.
             self.selection.select_item(position, true);
@@ -501,6 +505,14 @@ impl Panel {
                 call(ask::VIEW_OR_EDIT);
             }
         } else {
+            if let Some((text, may_open)) = archive::check_file(&path) {
+                if let Some(call) = &*self.on_note.borrow() {
+                    call(text);
+                }
+                if !may_open {
+                    return;
+                }
+            }
             let window = self.root.root().and_downcast::<gtk::Window>();
             gtk::FileLauncher::new(Some(&gio::File::for_path(path))).launch(
                 window.as_ref(),
@@ -547,10 +559,10 @@ impl Panel {
     }
 
     pub fn go_up(self: &Rc<Self>) {
-        let place = self.place();
-        if let (Some(parent), Some(name)) = (place.parent(), place.path.file_name()) {
+        let item = archive::item_of(&self.place());
+        if let (Some(parent), Some(name)) = (item.parent(), item.path.file_name()) {
             let name = Then::Name(name.to_os_string());
-            self.trail.borrow_mut().leave(place);
+            self.trail.borrow_mut().leave(self.place());
             self.show_place(parent, name);
         }
     }
@@ -570,7 +582,7 @@ impl Panel {
     }
 
     pub fn edit_address(&self) {
-        self.address.set_text(&self.path().to_string_lossy());
+        self.address.set_text(&self.shown_path().to_string_lossy());
         self.bar.set_visible_child_name("address");
         self.address.grab_focus();
     }

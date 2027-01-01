@@ -4,6 +4,7 @@ use std::path::Path;
 use std::rc::Rc;
 use std::sync::Arc;
 
+use ferro_common::tools::archive;
 use ferro_remote::{Connection, Place};
 use gtk::pango;
 use gtk::prelude::*;
@@ -81,7 +82,8 @@ impl Panel {
         while let Some(child) = self.drives.first_child() {
             self.drives.remove(&child);
         }
-        let (here, all) = (self.place(), self.list_locations());
+        let here = self.place().with_path(self.shown_path());
+        let all = self.list_locations();
         let current = find_current(&all, &here);
         for (index, (name, icon, place)) in all.into_iter().enumerate() {
             let row = gtk::Box::new(gtk::Orientation::Horizontal, 6);
@@ -113,7 +115,7 @@ impl Panel {
             self.crumbs.remove(&child);
         }
         let (place, home) = (self.place(), self.home());
-        let (path, server) = (place.path, place.server);
+        let (path, server) = (self.shown_path(), place.server);
         // The path on a server starts with the name of its connection.
         let start = |word: &str| match &server {
             Some(server) => server.profile().name.clone(),
@@ -149,7 +151,7 @@ impl Panel {
                 if index == last {
                     panel.edit_address();
                 } else {
-                    panel.open_path(step.clone());
+                    panel.open_path(archive::real_path(&step));
                     panel.focus();
                 }
             });

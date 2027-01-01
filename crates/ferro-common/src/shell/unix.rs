@@ -81,12 +81,12 @@ pub fn choose_folder(folder: &Path) -> PathBuf {
 }
 
 /// Separates a command from Ferro, so that it can be stopped with everything that it started.
-pub(super) fn prepare_group(command: &mut Command) {
+pub fn prepare_group(command: &mut Command) {
     command.process_group(0);
 }
 
 /// A command with everything that it started.
-pub(super) struct Group(Option<Pid>);
+pub struct Group(Option<Pid>);
 
 impl Group {
     pub fn new(child: &Child) -> Self {

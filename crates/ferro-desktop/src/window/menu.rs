@@ -9,6 +9,7 @@ use gtk::{gdk, gio, glib, pango};
 use ferro_common::about::{self, Page};
 use ferro_common::bindings::Bindings;
 use ferro_common::menu::{MENUS, OTHER_KEYS};
+use ferro_common::tools::archive;
 
 use super::bindings::format_accelerator;
 use super::{App, Command, weak_call};
@@ -193,7 +194,15 @@ impl App {
             Some(state) => gio::SimpleAction::new_stateful(name, None, &state),
             None => gio::SimpleAction::new(name, None),
         };
-        let call = weak_call(self, call);
+        let command = name.to_string();
+        // Keys, entries and buttons all meet here.
+        let call = weak_call(self, move |app| {
+            let (here, other) = (app.active_panel().place(), app.other_panel().place());
+            match archive::refuses(&command, &here, &other) {
+                true => app.show_note(archive::ONLY_READ, None),
+                false => call(app),
+            }
+        });
         action.connect_activate(move |_, _| call());
         self.window.add_action(&action);
     }
@@ -291,6 +300,7 @@ impl App {
             self.add_action(name, None, call);
         }
         self.add_action("jump", None, App::start_jump);
+        self.add_action("open-archive", None, App::open_archive);
         for name in [
             "find",
             "permissions",

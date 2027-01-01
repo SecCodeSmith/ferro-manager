@@ -8,6 +8,7 @@ use ferro_remote::Place;
 use serde::{Deserialize, Serialize};
 
 use crate::bindings::ChangedKeys;
+use crate::tools::archive::folder_outside;
 
 /// What happens with a name that is in use.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -155,7 +156,10 @@ impl Options {
     /// Remembers the folders for the next start. A panel with a server starts at home.
     pub fn save_folders(&mut self, places: [Place; 2], file: &Path) {
         if self.remember_folders {
-            let folder = |place: Place| if place.is_local() { place.path } else { crate::home() };
+            let folder = |place: Place| match place.server {
+                Some(_) => crate::home(),
+                None => folder_outside(place.path),
+            };
             self.folders = places.map(folder).to_vec();
             // The app is closing, so there is nobody to tell.
             let _ = self.save(file);

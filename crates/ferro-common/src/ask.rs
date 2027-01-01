@@ -10,6 +10,7 @@ use ferro_core::{
 use ferro_remote::{Connection, Place, Trust};
 
 use crate::format;
+use crate::tools::archive::shown_path;
 use crate::work::RunningJob;
 
 /// What the system calls its trash.
@@ -158,7 +159,7 @@ fn place_name(server: Option<&Arc<Connection>>, path: &Path) -> String {
 /// The whole path, as its computer writes it.
 pub fn path_text(place: &Place) -> String {
     if place.is_local() {
-        place.path.display().to_string()
+        shown_path(&place.path).display().to_string()
     } else {
         format::server_path(&place.path)
     }

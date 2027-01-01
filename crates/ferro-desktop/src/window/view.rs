@@ -1,5 +1,7 @@
 //! Looking into a file, and opening it in the editor of the person.
 
+use ferro_common::tools::archive;
+
 use super::*;
 
 const ONLY_BEGINNING: &str = "The file is large. This is the first megabyte of it.";
@@ -72,6 +74,9 @@ impl App {
     }
 
     fn open_in_editor(self: &Rc<Self>, file: &Place) {
+        if archive::is_inside(file) {
+            return self.show_note(archive::ONLY_READ, None);
+        }
         match &file.server {
             Some(server) => self.edit_server_file(Arc::clone(server), file.path.clone()),
             None => match system::start_editor(&file.path, &self.window) {

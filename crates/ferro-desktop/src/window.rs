@@ -27,6 +27,7 @@ use ferro_common::arguments::Opening;
 use ferro_common::ask::{MOVE_TO_TRASH, TRASH};
 use ferro_common::bindings::Bindings;
 use ferro_common::text;
+use ferro_common::tools::archive;
 use ferro_common::work::{About, ServerJob, find_target};
 use ferro_core::{
     Config, Engine, Error, Interrupted, Job, JobKind, Options as JobOptions, Outcome, Plan, Report,
@@ -116,6 +117,9 @@ pub fn open(app: &gtk::Application, opening: &Opening) {
             return show_start_error(app, &e);
         }
     };
+    archive::remove_leftovers(&state);
+    let unpacked = state.clone();
+    app.connect_shutdown(move |_| archive::close(&unpacked));
     let home = ferro_common::home();
     let options_file = ferro_common::config_folder().join("settings.toml");
     let (options, damaged) = match Options::load(&options_file) {

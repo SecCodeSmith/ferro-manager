@@ -1,6 +1,8 @@
 //! Shows the functions that both apps share, see `ferro_common::tools`.
 
-use ferro_common::tools::{self, Answer, Answers, Context, Field, Form, Next, Watch, Work};
+use ferro_common::tools::{
+    self, Answer, Answers, Context, Field, Form, Next, Watch, Work, archive,
+};
 
 use super::connections::{Form as Grid, choose, row, scrolling};
 use super::*;
@@ -23,6 +25,14 @@ impl App {
         match tools::start(command, &self.context()) {
             Some(next) => self.follow(next),
             None => debug_assert!(false, "unknown command {command}"),
+        }
+    }
+
+    /// Opens the selected archive, which the panel asks for.
+    pub(super) fn open_archive(self: &Rc<Self>) {
+        let panel = self.active_panel();
+        if let Some(path) = panel.selected().into_iter().next() {
+            self.follow(archive::open(&panel.place().with_path(path), self.engine.state_dir()));
         }
     }
 
