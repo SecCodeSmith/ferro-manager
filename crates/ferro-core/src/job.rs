@@ -248,9 +248,11 @@ impl Shared {
 
     pub fn publish_end(&self, events: &Sender<Event>, report: Report) {
         self.update(|p| p.phase = Phase::Ended);
-        lock(&self.control).report = Some(report);
-        self.changed.notify_all();
+        // Under one lock, so that nobody sees the report without the event or the other way round.
+        let mut control = lock(&self.control);
+        control.report = Some(report);
         let _ = events.send(Event::Ended);
+        self.changed.notify_all();
     }
 }
 

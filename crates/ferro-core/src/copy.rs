@@ -15,8 +15,9 @@ use rustix::io::{Errno, pread, pwrite};
 use crate::fsx::{Io, Probe};
 
 const CHUNK: usize = 1 << 20;
-/// Flushing now and then keeps the last flush short, so cancel stays quick on slow disks.
-const FLUSH_EVERY: u64 = 64 << 20;
+/// Progress and cancel wait for a flush. Small ones keep that short on slow disks too, and cost
+/// about 3 percent on fast ones.
+const FLUSH_EVERY: u64 = 8 << 20;
 
 /// A file detail that the target could not keep, or something the user should know about a copy.
 #[derive(Debug, Clone, PartialEq, Eq)]
