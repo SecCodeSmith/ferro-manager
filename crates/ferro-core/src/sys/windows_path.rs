@@ -204,7 +204,7 @@ pub(crate) fn is_inside_character(unit: Unit) -> bool {
 // ----- Comparing -----
 
 /// Windows compares names unit by unit in upper case. Characters that become longer stay.
-fn fold_case(text: &OsStr) -> Vec<u16> {
+pub(crate) fn fold_name(text: &OsStr) -> Vec<Unit> {
     let fold = |unit: u16| {
         let upper = char::from_u32(unit.into()).map(char::to_uppercase);
         match upper.map(|mut upper| (upper.next(), upper.next())) {
@@ -217,7 +217,7 @@ fn fold_case(text: &OsStr) -> Vec<u16> {
 
 fn fold_path(path: &Path) -> Vec<Vec<u16>> {
     let path = to_verbatim(path).unwrap_or_else(|_| path.to_path_buf());
-    path.components().map(|part| fold_case(part.as_os_str())).collect()
+    path.components().map(|part| fold_name(part.as_os_str())).collect()
 }
 
 /// Whether two paths are equal for this system. Links are not looked at.

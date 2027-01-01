@@ -45,5 +45,7 @@ pub use job::{
     Answer, Event, ItemReport, Job, Options, Outcome, Phase, Progress, Question, Report,
 };
 pub use journal::{JobState, JobSummary};
-pub use plan::{Conflict, FileInfo, JobKind, Plan, Problem, Request, Status, check_name};
+pub use plan::{
+    Conflict, FileInfo, JobKind, Plan, Problem, Request, Status, check_name, order_renames,
+};
 pub use trash::TrashEntry;

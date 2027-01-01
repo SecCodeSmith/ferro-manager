@@ -1,5 +1,8 @@
 //! Shows the functions that both apps share, see `ferro_common::tools`.
 
+use std::collections::HashSet;
+use std::ffi::OsString;
+
 use ferro_common::tools::{self, Answer, Answers, Context, Form, Next, Watch, Work};
 
 use super::*;
@@ -70,11 +73,22 @@ impl App {
                 self.show_note(&text);
                 self.panels.iter_mut().for_each(Panel::refresh);
             }
+            Next::Renamed { folder, names, note } => {
+                self.show_note(&note);
+                self.active_panel().picked.clear();
+                self.show_renamed(&folder, names);
+            }
             Next::Change(change, note) => {
                 self.change_options(change);
                 self.show_note(&note);
             }
         }
+    }
+
+    /// Reads both panels again after several items got new names.
+    pub(super) fn show_renamed(&mut self, folder: &Place, names: HashSet<OsString>) {
+        self.other_panel().refresh();
+        self.active_panel().show_renamed(folder, names);
     }
 
     fn show_form(&mut self, form: Form) {

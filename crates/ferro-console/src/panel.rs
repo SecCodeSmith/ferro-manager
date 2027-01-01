@@ -149,7 +149,21 @@ impl Panel {
     /// Marks exactly these names.
     pub fn mark(&mut self, names: HashSet<OsString>) {
         self.picked = names;
-        self.picked.retain(|name| self.entries.iter().any(|entry| entry.name == *name));
+        self.forget_missing_picks();
+    }
+
+    fn forget_missing_picks(&mut self) {
+        let there: HashSet<_> = self.entries.iter().map(|entry| &entry.name).collect();
+        self.picked.retain(|name| there.contains(name));
+    }
+
+    /// Reads again and marks items that just got these names, if they are here. Marks that the
+    /// person set meanwhile stay as they are.
+    pub fn show_renamed(&mut self, folder: &Place, names: HashSet<OsString>) {
+        if *folder == self.place && self.picked.is_empty() {
+            self.picked = names;
+        }
+        self.refresh();
     }
 
     pub fn filter(&self) -> &str {
@@ -353,8 +367,7 @@ impl Panel {
                 self.message = text;
             }
         }
-        let there: HashSet<_> = self.entries.iter().map(|entry| &entry.name).collect();
-        self.picked.retain(|name| there.contains(name));
+        self.forget_missing_picks();
         self.sort_entries();
         let name = match then {
             Then::Top => return self.cursor = 0,

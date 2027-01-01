@@ -121,7 +121,7 @@ pub struct JobSummary {
     pub started: SystemTime,
     /// The top items the caller chose.
     pub sources: Vec<PathBuf>,
-    /// The target folder, for copy and move, or the new path, for rename.
+    /// The target folder, for copy and move, or the new path, for one renamed item.
     pub target: Option<PathBuf>,
     /// All planned items.
     pub total: usize,

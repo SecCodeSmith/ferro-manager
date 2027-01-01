@@ -486,6 +486,46 @@ fn rename() {
     assert_eq!(test.read("from/a.txt"), "new a");
 }
 
+/// Selects everything in the active panel and writes a pattern for new names.
+fn write_pattern(test: &mut Test, pattern: &str) {
+    test.app.active_panel().picked.clear();
+    test.app.active_panel().pick_all();
+    test.keys(&[KeyCode::F(2), KeyCode::Backspace]);
+    test.type_text(pattern);
+    test.keys(&[KeyCode::Enter]);
+}
+
+/// Scenario: Names with the keyboard for several items
+#[test]
+fn rename_many() {
+    let mut test = Test::new();
+    test.on("a.txt");
+    test.keys(&[KeyCode::Insert, KeyCode::Insert, KeyCode::F(2)]);
+    assert_eq!(test.title(), "Rename 2 items");
+    // A name in use keeps the form and what was written.
+    test.keys(&[KeyCode::Backspace]);
+    test.type_text("c");
+    test.keys(&[KeyCode::Enter]);
+    assert_eq!(test.app.dialogs[0].error, "Two items would get the name “c.txt”.");
+    test.type_text(" ##");
+    test.keys(&[KeyCode::Enter]);
+    assert_eq!(test.title(), "Rename 2 items?");
+    assert!(test.screen().contains("→ c 02.txt"));
+    assert_eq!(test.read("from/a.txt"), "new a");
+    test.keys(&[KeyCode::Enter]);
+    assert_eq!(
+        (test.read("from/c 01.txt"), test.read("from/c 02.txt")),
+        ("new a".into(), "b".into())
+    );
+    assert!(test.screen().contains("Renamed 2 items. Ctrl+Z undoes it."), "{}", test.screen());
+    let from = test.root.join("from");
+    assert_eq!(test.app.active_panel().selected(), [from.join("c 01.txt"), from.join("c 02.txt")]);
+    test.press(KeyCode::Char('z'), KeyModifiers::CONTROL);
+    assert_eq!((test.read("from/a.txt"), test.read("from/b.txt")), ("new a".into(), "b".into()));
+    test.press(KeyCode::Char('j'), KeyModifiers::CONTROL);
+    assert!(test.screen().contains("Renamed 2 items "));
+}
+
 /// Scenario: New folder with the keyboard
 #[test]
 fn new_folder() {
@@ -662,6 +702,32 @@ fn names_on_server() {
     assert_eq!(test.app.note(), Some("Created the folder My work on Test."));
     assert!(server.path("home/My work").is_dir());
     assert_eq!(test.app.active_panel().selected(), [server.there("home/My work")]);
+}
+
+/// Scenario: Rename several items on a server
+/// Scenario: Some names fail on a server
+#[test]
+fn rename_many_on_server() {
+    let (mut test, server) = on_server();
+    write_pattern(&mut test, "x #");
+    assert!(test.screen().contains("On a server this cannot be undone."));
+    test.keys(&[KeyCode::Enter]);
+    assert_eq!(test.app.note(), Some("Renamed 2 items on Test."));
+    assert!(server.path("home/x 1").is_dir());
+    assert_eq!(fs::read_to_string(server.path("home/x 2.conf")).unwrap(), "old");
+    let selected = [server.there("home/x 1"), server.there("home/x 2.conf")];
+    assert_eq!(test.app.active_panel().selected(), selected);
+
+    // Another program takes a name while the person looks at the list.
+    write_pattern(&mut test, "y #");
+    fs::write(server.path("home/y 2.conf"), "other").unwrap();
+    test.keys(&[KeyCode::Enter]);
+    let note =
+        "Renamed 1 of 2 items on Test. x 2.conf: the name “y 2.conf” is already in use here.";
+    assert_eq!(test.app.note(), Some(note));
+    assert_eq!(fs::read_to_string(server.path("home/x 2.conf")).unwrap(), "old");
+    assert_eq!(fs::read_to_string(server.path("home/y 2.conf")).unwrap(), "other");
+    assert_eq!(test.app.active_panel().selected(), [server.there("home/y 1")]);
 }
 
 /// Scenario: View a file on a server
