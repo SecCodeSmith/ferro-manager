@@ -14,6 +14,7 @@ use std::time::Duration;
 use ferro_bridge::media;
 use ferro_common::pattern::Pattern;
 use ferro_common::tools::View;
+use ferro_common::tools::favourites::{self, Favourite};
 use ferro_remote::{Connection, Place};
 use gtk::prelude::*;
 use gtk::{gdk, gio, glib, pango};
@@ -35,6 +36,7 @@ enum Then {
 }
 
 type Note = Box<dyn Fn(&str)>;
+type OpenFavourite = Box<dyn Fn(&Favourite)>;
 
 pub struct Panel {
     pub root: gtk::Box,
@@ -57,6 +59,8 @@ pub struct Panel {
     /// A button for each disk and server, like in the classic file managers.
     drives: gtk::Box,
     servers: RefCell<Vec<Arc<Connection>>>,
+    /// Only for the list of places.
+    favourites: RefCell<Vec<Favourite>>,
     crumbs: gtk::Box,
     address: gtk::Entry,
     bar: gtk::Stack,
@@ -78,6 +82,7 @@ pub struct Panel {
     on_focus: RefCell<Option<Box<dyn Fn()>>>,
     on_note: RefCell<Option<Note>>,
     on_place: RefCell<Option<Box<dyn Fn()>>>,
+    on_favourite: RefCell<Option<OpenFavourite>>,
 }
 
 impl Panel {
@@ -159,6 +164,7 @@ impl Panel {
             places: places.clone(),
             drives,
             servers: RefCell::default(),
+            favourites: RefCell::default(),
             crumbs,
             address,
             bar,
@@ -176,6 +182,7 @@ impl Panel {
             on_focus: RefCell::default(),
             on_note: RefCell::default(),
             on_place: RefCell::default(),
+            on_favourite: RefCell::default(),
         });
         panel.connect_signals(&places);
         panel.start_reading(Then::Top);
@@ -278,6 +285,11 @@ impl Panel {
         *self.on_note.borrow_mut() = Some(Box::new(call));
     }
 
+    /// Opens a favourite. Its server may not be connected yet.
+    pub fn connect_favourite(&self, call: impl Fn(&Favourite) + 'static) {
+        *self.on_favourite.borrow_mut() = Some(Box::new(call));
+    }
+
     /// Runs when the panel shows another folder.
     pub fn connect_place(&self, call: impl Fn() + 'static) {
         *self.on_place.borrow_mut() = Some(Box::new(call));
@@ -346,6 +358,7 @@ impl Panel {
     pub fn apply_options(self: &Rc<Self>, options: &Options) {
         self.insert_moves.set(options.insert_moves_down);
         self.time.set_visible(options.show_time);
+        self.favourites.replace(favourites::list(&options.favourites));
         if self.folders_first.replace(options.folders_first) != options.folders_first {
             self.folder_order.changed(gtk::SorterChange::Different);
         }

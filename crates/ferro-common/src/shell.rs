@@ -15,7 +15,10 @@ use unix as system;
 #[cfg(windows)]
 use windows as system;
 
-pub use system::{build_command, choose_folder, parse_line, problem, quote_word, resolve_folder};
+pub use system::{
+    QUOTES, build_command, choose_folder, parse_line, problem, quote_path, quote_word, read_word,
+    resolve_folder,
+};
 
 /// What a line asks for.
 #[derive(Debug, PartialEq, Eq)]
@@ -29,6 +32,62 @@ pub enum Line {
     Go(String),
     /// Everything else is for the shell.
     Run(String),
+}
+
+/// The word at the end of an unfinished line.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Word {
+    /// Where it begins in the line.
+    pub start: usize,
+    /// What it means, without quotes.
+    pub text: String,
+    /// The quote that is still open.
+    pub quote: Option<char>,
+    /// The first word of this command, unless it is this one.
+    pub command: Option<String>,
+}
+
+impl Word {
+    pub fn is_for_cd(&self) -> bool {
+        self.command.as_deref() == Some("cd")
+    }
+
+    /// The folder after `cd`. Without quotes and other signs it can have spaces, see [`Line::Go`].
+    fn after_cd(line: &str, cd: &str, signs: &[char]) -> Option<Self> {
+        let text = line.trim_start().strip_prefix(cd)?.trim_start();
+        (!text.contains(signs)).then(|| Self {
+            start: line.len() - text.len(),
+            text: text.into(),
+            quote: None,
+            command: Some("cd".into()),
+        })
+    }
+
+    /// Goes through the line like the shell does. `escapes` knows, from the open quote, a sign and
+    /// the next one, whether the sign takes the meaning of the next one away.
+    fn at_end(line: &str, escapes: fn(Option<char>, char, char) -> bool) -> Self {
+        let mut word = Self::default();
+        let mut signs = line.char_indices().peekable();
+        while let Some((at, c)) = signs.next() {
+            let next = signs.peek().map_or(c, |(_, next)| *next);
+            match word.quote {
+                quote if escapes(quote, c, next) => word.text.extend(signs.next().map(|_| next)),
+                Some(quote) if c == quote => word.quote = None,
+                None if QUOTES.contains(&c) => word.quote = Some(c),
+                None if "|&;(".contains(c) => word = Self { start: at + 1, ..Self::default() },
+                // After `<` and `>` there is a file, and never a program.
+                None if c.is_whitespace() || "<>".contains(c) => {
+                    let text = std::mem::take(&mut word.text);
+                    if at > word.start || !c.is_whitespace() {
+                        word.command.get_or_insert(text);
+                    }
+                    word.start = at + c.len_utf8();
+                }
+                _ => word.text.push(c),
+            }
+        }
+        word
+    }
 }
 
 pub enum News {

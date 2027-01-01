@@ -7,7 +7,7 @@ use std::process::{Child, Command, ExitStatus, Stdio};
 use winsafe::guard::CloseHandleGuard;
 use winsafe::{HPROCESS, HPROCESSLIST, MultiByteToWideChar, co};
 
-use super::Line;
+use super::{Line, Word};
 use crate::sys::system_program;
 
 /// A program of the desktop app must not open a window with a console.
@@ -125,6 +125,29 @@ pub fn quote_word(name: &str) -> String {
     // Programs would read a last `\` together with the quote.
     let end = if name.ends_with('\\') { "\\" } else { "" };
     format!("\"{word}{end}\"")
+}
+
+/// What a word can be written in.
+pub const QUOTES: [char; 1] = ['"'];
+
+/// The word at the end of an unfinished line.
+pub fn read_word(line: &str) -> Word {
+    let signs = ['"', '&', '|', '<', '>', '^', '%'];
+    Word::after_cd(line, "cd /d ", &signs)
+        .or_else(|| Word::after_cd(line, "cd ", &signs))
+        .unwrap_or_else(|| Word::at_end(line, |quote, c, _| quote.is_none() && c == '^'))
+}
+
+/// A path as one word. `cmd` does not know the `~` of the home folder, but `cd` of Ferro does.
+pub fn quote_path(path: &str, for_cd: bool) -> String {
+    if for_cd {
+        let plain = |c: char| c.is_alphanumeric() || "._-+~:\\/".contains(c);
+        return if path.chars().all(plain) { path.into() } else { format!("\"{path}\"") };
+    }
+    match path.strip_prefix('~').filter(|rest| rest.starts_with(['/', '\\'])) {
+        Some(rest) => quote_word(&format!("{}{rest}", crate::home().display())),
+        None => quote_word(path),
+    }
 }
 
 /// A command that runs a line in the shell of Windows.

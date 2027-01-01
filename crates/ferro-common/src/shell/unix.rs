@@ -6,7 +6,7 @@ use std::process::{Child, Command, ExitStatus};
 
 use rustix::process::{Pid, Signal, kill_process_group};
 
-use super::Line;
+use super::{Line, Word};
 
 pub fn parse_line(line: &str) -> Line {
     let line = line.trim();
@@ -65,6 +65,30 @@ pub fn quote_word(name: &str) -> String {
         return name;
     }
     format!("'{}'", name.replace('\'', "'\\''"))
+}
+
+/// What a word can be written in.
+pub const QUOTES: [char; 2] = ['\'', '"'];
+
+/// The word at the end of an unfinished line.
+pub fn read_word(line: &str) -> Word {
+    let signs = ['\'', '"', '\\', '&', '|', ';', '(', '$', '`', '<', '>'];
+    Word::after_cd(line, "cd ", &signs).unwrap_or_else(|| {
+        Word::at_end(line, |quote, c, next| match quote {
+            None => c == '\\',
+            Some('"') => c == '\\' && "\"\\$`".contains(next),
+            Some(_) => false,
+        })
+    })
+}
+
+/// A path as one word for the shell. It knows the `~` of the home folder only without quotes.
+pub fn quote_path(path: &str, _for_cd: bool) -> String {
+    match path.strip_prefix("~/") {
+        Some("") => path.into(),
+        Some(rest) => format!("~/{}", quote_word(rest)),
+        None => quote_word(path),
+    }
 }
 
 /// A command that runs a line in the person's shell.

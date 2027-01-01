@@ -307,6 +307,15 @@ impl App {
                 }
             });
         }
+        for (index, panel) in self.panels.iter().enumerate() {
+            let weak = Rc::downgrade(self);
+            panel.connect_favourite(move |favourite| {
+                if let Some(app) = weak.upgrade() {
+                    app.activate_panel(index);
+                    app.follow(favourite.open());
+                }
+            });
+        }
         let focus = weak_call(self, |app| app.active_panel().focus());
         self.sheets.connect_empty(focus);
 

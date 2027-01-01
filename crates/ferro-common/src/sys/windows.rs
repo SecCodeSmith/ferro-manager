@@ -75,6 +75,13 @@ pub fn find_program(name: &str) -> Option<String> {
     Some(crate::shell::quote_word(program.to_str()?))
 }
 
+/// How a command names this file, if it is a program.
+pub fn read_program_name(path: &Path) -> Option<String> {
+    let kind = path.extension()?;
+    let is_program = ["exe", "com", "bat", "cmd"].iter().any(|one| kind.eq_ignore_ascii_case(one));
+    is_program.then(|| path.file_stem()?.to_str().map(String::from)).flatten()
+}
+
 /// The whole path of a folder that was given at the start. Like in the Explorer, links stay links.
 pub fn find_folder(path: &Path) -> Option<PathBuf> {
     std::path::absolute(path).ok()

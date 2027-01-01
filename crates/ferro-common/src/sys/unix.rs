@@ -1,5 +1,5 @@
 use std::fs::{File, Metadata, OpenOptions};
-use std::os::unix::fs::OpenOptionsExt;
+use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
 /// The folder that is always there.
@@ -36,6 +36,13 @@ pub fn find_program(name: &str) -> Option<String> {
     std::env::split_paths(&folders)
         .any(|folder| folder.join(name).is_file())
         .then(|| name.to_string())
+}
+
+/// How a command names this file, if it is a program.
+pub fn read_program_name(path: &Path) -> Option<String> {
+    let meta = std::fs::metadata(path).ok()?;
+    let is_program = meta.is_file() && meta.permissions().mode() & 0o111 != 0;
+    is_program.then(|| path.file_name()?.to_str().map(String::from)).flatten()
 }
 
 /// The whole path of a folder that was given at the start.

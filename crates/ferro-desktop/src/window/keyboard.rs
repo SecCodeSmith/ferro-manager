@@ -42,7 +42,7 @@ impl App {
         match name.as_str() {
             _ if writing => return false,
             "Escape" if self.command.output.is_visible() => self.toggle_output(),
-            "Tab" => {
+            "Tab" | "Shift+Tab" => {
                 self.activate_panel(1 - self.active.get());
                 self.active_panel().focus();
             }

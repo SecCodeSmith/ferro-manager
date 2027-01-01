@@ -336,7 +336,6 @@ impl App {
             });
             self.add_choice(&format!("saved-{index}"), None, move |app, name| {
                 app.activate_panel(index);
-                app.goal.take();
                 app.open_saved(name);
             });
         }

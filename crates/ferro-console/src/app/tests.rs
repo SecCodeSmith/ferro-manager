@@ -3,6 +3,7 @@
 use std::fs;
 use std::path::MAIN_SEPARATOR;
 
+use ferro_common::tools::Next;
 use ferro_core::{Config, Probe};
 use ferro_remote::Profile;
 use ratatui::Terminal;
@@ -754,6 +755,141 @@ fn move_and_delete_on_server() {
     test.keys(&[KeyCode::F(8), KeyCode::Tab, KeyCode::Enter]);
     assert!(!server.path("home/folder").exists());
     assert_eq!(test.app.note(), Some("Deleted folder permanently."));
+}
+
+/// Scenario: Tab with and without text
+#[test]
+fn tab() {
+    let mut test = Test::new();
+    test.keys(&[KeyCode::Tab]);
+    assert_eq!(test.app.active, 1);
+    test.press(KeyCode::BackTab, KeyModifiers::SHIFT);
+    test.type_text("cd ph");
+    test.keys(&[KeyCode::Tab]);
+    assert_eq!(
+        (test.app.active, test.app.line.text()),
+        (0, &*format!("cd photos{MAIN_SEPARATOR}"))
+    );
+    test.press(KeyCode::BackTab, KeyModifiers::SHIFT);
+    assert_eq!(test.app.active, 1);
+    test.press(KeyCode::BackTab, KeyModifiers::SHIFT);
+    test.keys(&[KeyCode::Enter]);
+    assert_eq!(test.app.panels[0].place.path, test.root.join("from/photos"));
+    test.keys(&[KeyCode::Backspace]);
+    test.screen();
+    test.type_text("cat ");
+    test.keys(&[KeyCode::Tab]);
+    assert!(test.app.note().unwrap().starts_with("4 names fit: a.txt, b.txt, c.txt, photos"));
+}
+
+/// Scenario: Complete on a server
+#[test]
+fn tab_on_server() {
+    let (mut test, _server) = on_server();
+    for (line, expected) in [("c", "cd "), ("cd fo", "cd folder/"), ("cd a", "cd a")] {
+        test.app.line.set(line);
+        test.keys(&[KeyCode::Tab]);
+        assert_eq!(test.app.line.text(), expected);
+    }
+    for (line, note) in [("cat a", ask::ONLY_CD_ON_SERVER), ("cd /x/y", "On a server Tab knows")] {
+        test.app.line.set(line);
+        test.keys(&[KeyCode::Tab]);
+        assert_eq!(test.app.line.text(), line);
+        assert!(test.app.note().unwrap().starts_with(note));
+    }
+}
+
+/// Scenario: Add a favourite
+/// Scenario: Remove a favourite
+/// Scenario: Favourites in the list of places
+/// Scenario: The folder is gone
+#[test]
+fn favourites() {
+    let mut test = Test::new();
+    let (photos, file) = (test.root.join("from/photos"), test.root.join("config/settings.toml"));
+    test.app.active_panel().open_path(photos.clone());
+    test.settle();
+    test.press(KeyCode::Char('b'), KeyModifiers::CONTROL);
+    test.keys(&[KeyCode::Enter]);
+    assert_eq!(test.app.dialogs[0].value(0), "photos");
+    test.keys(&[KeyCode::Enter]);
+    assert_eq!(test.app.note(), Some("photos is a favourite now."));
+    assert_eq!(Options::load(&file).unwrap().favourites["photos"], [photos.to_str().unwrap()]);
+
+    test.app.active_panel().go_up();
+    test.press(KeyCode::Char('b'), KeyModifiers::CONTROL);
+    test.keys(&[KeyCode::Enter]);
+    assert_eq!(test.app.panels[0].place.path, photos);
+
+    // The last place is the favourite. Its folder is gone in the second turn.
+    for is_there in [true, false] {
+        test.app.active_panel().go_up();
+        test.app.show_places(0);
+        assert!(test.screen().contains("photos"));
+        test.keys(&[KeyCode::End, KeyCode::Enter]);
+        assert_eq!(test.app.panels[0].place.path == photos, is_there);
+        if is_there {
+            test.app.active_panel().go_up();
+            test.settle();
+            fs::remove_dir(&photos).unwrap();
+        }
+    }
+    assert!(test.app.dialogs[0].error.starts_with("There is no folder"));
+    test.keys(&[KeyCode::Esc]);
+    test.press(KeyCode::Char('b'), KeyModifiers::CONTROL);
+    test.keys(&[KeyCode::Enter]);
+    assert!(test.app.dialogs[0].error.starts_with("There is no folder"));
+    let remove = test.app.dialogs[0].buttons.iter().position(|one| one.name == "Remove");
+    test.app.press_button(remove.unwrap());
+    assert!(Options::load(&file).unwrap().favourites.is_empty());
+}
+
+/// Scenario: The connection is not saved
+/// Scenario: A favourite on an open server
+/// Scenario: A favourite on a closed server
+/// Scenario: Connecting to a favourite is cancelled
+#[test]
+fn favourites_on_server() {
+    let (mut test, server) = on_server();
+    let folder = server.there("home/folder");
+    let open = |test: &mut Test, server: &str| {
+        let (server, path) = (server.to_string(), folder.clone());
+        test.app.follow(Next::OpenSaved { server, path });
+    };
+    let at = |test: &Test| test.app.panels[0].place.path.clone();
+    let first = at(&test);
+    open(&mut test, "Other");
+    assert!(test.app.note().unwrap().starts_with("There is no saved connection Other."));
+    assert_eq!(at(&test), first);
+    open(&mut test, "Test");
+    test.settle();
+    assert_eq!((at(&test), test.app.connections.len()), (folder.clone(), 1));
+
+    // Not connected any more, but saved.
+    test.app.settings.save(None, server.profile()).unwrap();
+    let connection = Arc::clone(&test.app.connections[0]);
+    test.app.close_connection(&connection);
+    test.settle();
+    open(&mut test, "Test");
+    test.settle();
+    assert!(test.screen().contains("Fingerprint"));
+    test.app.dialogs.clear();
+    test.app.use_connection(server.open());
+    test.settle();
+    assert_eq!(at(&test), folder);
+
+    // After a cancel the server opens as usual.
+    test.app.close_connection(&Arc::clone(&test.app.connections[0]));
+    test.settle();
+    open(&mut test, "Test");
+    test.settle();
+    test.keys(&[KeyCode::Esc]);
+    test.app.open_server("Test");
+    test.settle();
+    test.app.dialogs.clear();
+    test.app.use_connection(server.open());
+    test.settle();
+    assert_eq!(at(&test), first);
 }
 
 /// Above `C:\` there are the other disks.

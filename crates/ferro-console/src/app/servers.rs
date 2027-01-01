@@ -165,6 +165,26 @@ impl App {
         }
     }
 
+    /// Opens a folder on a server by the name of its connection.
+    pub(super) fn open_on_server(&mut self, name: &str, path: PathBuf) {
+        // A server can be open without being saved.
+        let open = self.connections.iter().find(|c| c.profile().name == name);
+        let open = open.map(|connection| connection.profile().clone());
+        let profile = match self.settings.find(name) {
+            Ok(saved) => saved.or(open),
+            Err(e) => return self.show_error("The connections cannot be read", &e),
+        };
+        let Some(profile) = profile else {
+            return self.show_note(&ask::describe_missing_connection(name));
+        };
+        if let Some(connection) = self.opened_as(&profile) {
+            return self.active_panel().open_place(Place::on(&connection, path));
+        }
+        let name = profile.name.clone();
+        self.open_connection(profile);
+        self.goal = Some((name, path));
+    }
+
     /// Opens a saved connection, or asks how to log in at a new address.
     pub fn open_server(&mut self, name_or_address: &str) {
         match self.settings.find(name_or_address) {
@@ -218,10 +238,11 @@ impl App {
     }
 
     fn open_connection(&mut self, profile: Profile) {
+        // It can be left from connecting that was cancelled.
+        self.goal = None;
         if let Some(connection) = self.opened_as(&profile) {
-            let goal = self.goal.take().filter(|(name, _)| *name == profile.name);
-            let path = goal.map_or_else(|| connection.first_folder(), |(_, path)| path);
-            return self.active_panel().open_place(Place::on(&connection, path));
+            let place = Place::on(&connection, connection.first_folder());
+            return self.active_panel().open_place(place);
         }
         let title = format!("Connecting to {}", profile.name);
         let (ssh, target) = (self.keys.folder().to_path_buf(), profile.clone());

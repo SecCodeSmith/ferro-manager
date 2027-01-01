@@ -5,6 +5,7 @@ use std::rc::Rc;
 use std::sync::mpsc::TryRecvError;
 use std::time::Duration;
 
+use ferro_common::tools::complete;
 use gtk::prelude::*;
 use gtk::{gdk, glib};
 
@@ -135,8 +136,13 @@ impl App {
                     app.command.entry.set_text("");
                     app.active_panel().focus();
                 }
+                gdk::Key::Tab if app.command.entry.text().is_empty() => app.active_panel().focus(),
+                gdk::Key::Tab => app.complete_line(),
                 // The text stays for later.
-                gdk::Key::Tab => app.active_panel().focus(),
+                gdk::Key::ISO_Left_Tab => {
+                    app.activate_panel(1 - app.active.get());
+                    app.active_panel().focus();
+                }
                 _ => return glib::Propagation::Proceed,
             }
             glib::Propagation::Stop
@@ -164,6 +170,22 @@ impl App {
         let mut position = entry.text().chars().count() as i32;
         entry.insert_text(text, &mut position);
         entry.set_position(position);
+    }
+
+    /// Completes the word before the cursor.
+    fn complete_line(&self) {
+        let (entry, view) = (&self.command.entry, self.active_panel().view());
+        let text = entry.text();
+        // GTK counts letters, and not bytes.
+        let cursor = text.chars().take(entry.position() as usize).map(char::len_utf8).sum();
+        // A letter is about 8 pixels wide. The note itself cuts what is too long.
+        let columns = (self.window.width() / 8) as usize;
+        let done = complete::complete(&text, cursor, &view, columns);
+        entry.set_text(&done.line);
+        entry.set_position(done.line[..done.at].chars().count() as i32);
+        if !done.note.is_empty() {
+            self.show_note(&done.note, None);
+        }
     }
 
     /// Adds the names of the selected items, with quotes where the shell needs them.

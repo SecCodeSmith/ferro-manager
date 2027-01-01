@@ -37,8 +37,7 @@ impl App {
             Next::Open(place) => self.active_panel().open_place(place),
             Next::ShowItem(item) => self.active_panel().open_item(&item),
             Next::OpenSaved { server, path } => {
-                self.goal.replace(Some((server.clone(), path)));
-                self.open_saved(&server);
+                self.open_on_server(&server, path);
             }
             Next::Mark { here, other, note } => {
                 self.active_panel().mark(&here);
@@ -59,8 +58,9 @@ impl App {
                 self.panels.iter().for_each(|panel| panel.refresh());
             }
             Next::Change(change, note) => {
-                self.change_options(change);
                 self.show_note(&note, None);
+                // It says so if the settings cannot be saved.
+                self.change_options(change);
             }
         }
     }
