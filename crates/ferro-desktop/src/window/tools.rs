@@ -9,6 +9,16 @@ use super::connections::{Form as Grid, choose, row, scrolling};
 use super::*;
 use crate::sheet::Then;
 
+/// GTK would change the check with Enter. Here Space does that, and Enter always sends a form.
+fn send_with_enter(check: &gtk::CheckButton) {
+    let keys = gtk::ShortcutController::new();
+    keys.set_propagation_phase(gtk::PropagationPhase::Capture);
+    let send = gtk::NamedAction::new("default.activate");
+    let enter = gtk::ShortcutTrigger::parse_string("Return|KP_Enter");
+    keys.add_shortcut(gtk::Shortcut::new(enter, Some(send)));
+    check.add_controller(keys);
+}
+
 /// Reads one field of a form.
 type Read = Box<dyn Fn() -> Answer>;
 
@@ -93,6 +103,7 @@ impl App {
                 }
                 Field::Check { name, on } => {
                     let check = gtk::CheckButton::builder().label(&name).active(on).build();
+                    send_with_enter(&check);
                     grid.add("", &check);
                     let on = check.clone();
                     (Some(check.upcast()), Box::new(move || Answer::On(on.is_active())))

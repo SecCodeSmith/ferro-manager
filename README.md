@@ -126,6 +126,10 @@ In the console app Alt+Enter puts the selected names into the command, and Alt+P
 
 F2 with several selected items asks for a pattern: `Holiday ##` makes `Holiday 01.jpg`, `Holiday 02.jpg` and so on, and `*` is the old name. You see all new names first, and one Ctrl+Z brings the old ones back.
 
+### Permissions and links
+
+F9, A, S changes permissions, owner and group of the selected items on Linux and on servers, also of everything inside a folder. Only what you set is changed. F9, A, L makes a link to an item in the folder of the other panel. Links are never followed when permissions change. Ctrl+Z cannot undo permissions.
+
 ### Your own keys
 
 Press F9, S, Y to change keys: choose a command, press Enter, then press the new key. F9 itself never changes, so the menus always work. Both apps share the keys. They are in `~/.config/ferro/settings.toml`, where a command can also have several:

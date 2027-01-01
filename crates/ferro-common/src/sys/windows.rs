@@ -51,6 +51,20 @@ pub fn read_free_space(folder: &Path) -> Option<u64> {
     Some(free)
 }
 
+/// Creates a symbolic link. An item with this name is never replaced.
+pub fn create_link(target: &Path, link: &Path, is_folder: bool) -> std::io::Result<()> {
+    use std::os::windows::fs::{symlink_dir, symlink_file};
+    // The person has no right to create links.
+    const NOT_HELD: i32 = 1314;
+    let result = if is_folder { symlink_dir(target, link) } else { symlink_file(target, link) };
+    result.map_err(|e| match e.raw_os_error() {
+        Some(NOT_HELD) => std::io::Error::other(
+            "Windows lets only administrators create links, or everyone in its developer mode",
+        ),
+        _ => e,
+    })
+}
+
 /// A program of Windows itself. The whole path makes sure that no file in the shown folder is
 /// started instead.
 pub fn system_program(name: &str) -> PathBuf {
