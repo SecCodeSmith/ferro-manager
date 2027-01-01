@@ -9,10 +9,10 @@ mod system;
 mod system;
 
 use std::fs;
-use std::net::{TcpListener, TcpStream};
+use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use ferro_remote::{Connection, Key, Keys, Login, Profile, connect};
 use tempfile::TempDir;
@@ -60,8 +60,11 @@ impl Server {
 
     fn spawn(root: &Path, port: u16) -> Sshd {
         let child = Sshd::start(root);
-        for _ in 0..200 {
-            if TcpStream::connect(("127.0.0.1", port)).is_ok() {
+        let at = SocketAddr::from(([127, 0, 0, 1], port));
+        let start = Instant::now();
+        // Windows needs seconds to say that nobody listens.
+        while start.elapsed() < Duration::from_secs(20) {
+            if TcpStream::connect_timeout(&at, Duration::from_millis(200)).is_ok() {
                 return child;
             }
             std::thread::sleep(Duration::from_millis(25));

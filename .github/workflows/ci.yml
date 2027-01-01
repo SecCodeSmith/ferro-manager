@@ -160,7 +160,9 @@ jobs:
           merge-multiple: true
           path: lists
       # Some tests are only for one of the systems.
-      - run: scripts/ci/removed-tests.py --compiled lists/tests-linux.txt lists/tests-windows.txt
+      - run: |
+          cat lists/tests-windows-*.txt > windows.txt
+          scripts/ci/removed-tests.py --compiled lists/tests-linux.txt windows.txt
 
   # The one result to require in the settings of the main branch.
   all:

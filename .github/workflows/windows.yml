@@ -25,8 +25,21 @@ env:
 
 jobs:
   tests:
-    name: Tests
+    name: Tests of ${{ matrix.name }}
     runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: file jobs
+            list: jobs
+            crates: -p ferro-core
+          - name: servers
+            list: servers
+            crates: -p ferro-remote
+          - name: the console app
+            list: console
+            crates: -p ferro-common -p ferro-console
     timeout-minutes: 45
     defaults:
       run:
@@ -39,36 +52,37 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/prepare
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-      - run: cargo clippy -p ferro-core -p ferro-remote -p ferro-common -p ferro-console --all-targets --locked -- -D warnings
-      - name: Tests without servers
-        run: cargo test -p ferro-core -p ferro-common -p ferro-console --locked --no-fail-fast
-        env:
-          FERRO_KILL_RUNS: ${{ inputs.thorough && '1000' || '100' }}
+      - run: cargo clippy ${{ matrix.crates }} --all-targets --locked -- -D warnings
       - name: Start the agent for SSH keys
-        if: success() || failure()
+        if: matrix.list == 'servers'
         shell: pwsh
         run: |
           Set-Service ssh-agent -StartupType Manual
           Start-Service ssh-agent
-      # They start the SSH server of Git for Windows themselves.
-      - name: Tests with servers
-        if: success() || failure()
-        run: cargo test -p ferro-remote --locked --no-fail-fast -- --nocapture 2>&1 | tee "$RUNNER_TEMP/servers.txt"
+      # The tests start it themselves. The server of Windows itself can log in only its own account.
+      - name: Install an SSH server
+        if: matrix.list == 'servers'
+        run: /c/msys64/usr/bin/bash.exe -lc 'pacman -Sy --noconfirm --needed openssh'
+      - name: Tests
+        timeout-minutes: 30
+        run: cargo test ${{ matrix.crates }} --locked --no-fail-fast -- --nocapture 2>&1 | tee "$RUNNER_TEMP/tests.txt"
+        env:
+          FERRO_KILL_RUNS: ${{ inputs.thorough && '1000' || '100' }}
       - name: List the tests
-        run: cargo test -p ferro-core -p ferro-remote -p ferro-common -p ferro-console --locked -- --list > tests-windows.txt
+        run: cargo test ${{ matrix.crates }} --locked -- --list > "tests-windows-${{ matrix.list }}.txt"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: tests-windows
-          path: tests-windows.txt
+          name: tests-windows-${{ matrix.list }}
+          path: tests-windows-${{ matrix.list }}.txt
           if-no-files-found: error
           retention-days: 3
       - name: What was left out or failed
         if: success() || failure()
         run: |
           {
-            echo "### Tests with servers on Windows"
+            echo "### Tests of ${{ matrix.name }} on Windows"
             echo '```'
-            grep -aE 'left out: |^test .*FAILED|panicked at|^test result' "$RUNNER_TEMP/servers.txt" || echo "There is no output."
+            grep -aE 'left out: |^test .*FAILED|panicked at|^test result' "$RUNNER_TEMP/tests.txt" || echo "There is no output."
             echo '```'
           } | tee -a "$GITHUB_STEP_SUMMARY"
 
