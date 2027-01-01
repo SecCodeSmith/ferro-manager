@@ -338,16 +338,13 @@ impl App {
             (KeyCode::Enter, NONE) if writing => self.run_line(),
             (KeyCode::Enter, NONE) => self.open_entry(),
             (KeyCode::Esc, NONE) => self.line.set(""),
-            (KeyCode::Insert, NONE) => {
-                let step = isize::from(self.options.insert_moves_down);
-                self.active_panel().toggle_pick(step);
-            }
+            (KeyCode::Insert, NONE) => self.pick_entry(),
+            (KeyCode::Char(' '), NONE) if !writing => self.pick_entry(),
             (KeyCode::Down, SHIFT) => self.active_panel().toggle_pick(1),
             (KeyCode::Up, SHIFT) => self.active_panel().toggle_pick(-1),
             (KeyCode::Char('a'), CONTROL) => self.active_panel().pick_all(),
             (KeyCode::Char('p'), ALT) => self.recall_line(true),
             (KeyCode::Char('n'), ALT) => self.recall_line(false),
-            (KeyCode::Char(' '), NONE) if !writing => self.active_panel().toggle_pick(0),
             (KeyCode::Backspace, NONE) if !writing => self.go_up(),
             (KeyCode::Up | KeyCode::Down | KeyCode::PageUp | KeyCode::PageDown, NONE) => {
                 self.move_cursor(key.code);
@@ -357,6 +354,12 @@ impl App {
                 self.line.key(key);
             }
         }
+    }
+
+    /// Selects an item or not, and goes on as the settings say.
+    fn pick_entry(&mut self) {
+        let step = isize::from(self.options.insert_moves_down);
+        self.active_panel().toggle_pick(step);
     }
 
     fn move_cursor(&mut self, code: KeyCode) {

@@ -123,7 +123,7 @@ impl Test {
 fn copy() {
     let mut test = Test::new();
     test.on("a.txt");
-    test.keys(&[KeyCode::Insert, KeyCode::Insert, KeyCode::F(5)]);
+    test.keys(&[KeyCode::Char(' '), KeyCode::Insert, KeyCode::F(5)]);
     assert_eq!((test.read("to/a.txt"), test.read("to/b.txt")), ("new a".into(), "b".into()));
     assert!(!test.root.join("to/c.txt").exists());
     assert!(test.screen().contains("Copied 2 items to to. Ctrl+Z undoes it."));
@@ -265,6 +265,20 @@ fn command_line() {
     assert_eq!(test.app.take_terminal_work(), Some(expected));
     test.press(KeyCode::Char('p'), KeyModifiers::ALT);
     assert_eq!(test.app.line.text(), "wc a.txt");
+}
+
+/// Scenario: Space selects
+#[test]
+fn space() {
+    let mut test = Test::new();
+    test.on("a.txt");
+    test.type_text("  ");
+    assert_eq!(test.app.active_panel().selected().len(), 2);
+    assert!(test.app.line.is_empty());
+    // In a command it is a letter.
+    test.type_text("echo a b");
+    assert_eq!(test.app.line.text(), "echo a b");
+    assert_eq!(test.app.active_panel().selected().len(), 2);
 }
 
 /// Scenario: Pasted text

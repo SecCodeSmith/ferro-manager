@@ -4,9 +4,14 @@
 The console app SHALL copy, move, trash and delete with the same keys, questions and safety as the desktop app.
 
 #### Scenario: Copy with the keyboard
-- **WHEN** the person selects files with Insert and presses F5
+- **WHEN** the person selects files with Space or Insert and presses F5
 - **THEN** the files are copied to the folder of the other panel
 - **AND** the selection is empty
+
+#### Scenario: Space selects
+- **WHEN** the person presses Space and the command line is empty
+- **THEN** the item is selected or not, like with Insert
+- **AND** in a command Space is a letter
 
 #### Scenario: A name is in use
 - **WHEN** a copied file has the name of an existing one

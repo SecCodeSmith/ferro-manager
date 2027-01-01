@@ -98,6 +98,7 @@ Both apps start with the same keys:
 | --- | --- |
 | Tab | Switch the panel |
 | Enter, Backspace | Open, go up |
+| Space or Insert | Select the item and go on |
 | F2 or Shift+F6 | Rename |
 | F3, F4 | View or edit the file |
 | F5, F6 | Copy or move to the other panel |

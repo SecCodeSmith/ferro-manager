@@ -47,7 +47,8 @@ impl App {
                 self.active_panel().focus();
             }
             "Backspace" => self.active_panel().go_up(),
-            "Insert" => self.active_panel().toggle_selection(),
+            "Insert" | "Space" => self.active_panel().toggle_selection(),
+            key if self.active_panel().move_past_marks(key) => {}
             _ => return self.type_into_command_line(key, state),
         }
         true
@@ -66,7 +67,7 @@ impl App {
         }
     }
 
-    /// A letter in a panel begins a command. Space keeps its meaning in the list.
+    /// A letter in a panel begins a command.
     pub(super) fn type_into_command_line(&self, key: gdk::Key, state: gdk::ModifierType) -> bool {
         let letter = key.to_unicode().filter(|c| !c.is_control() && !c.is_whitespace());
         let plain =

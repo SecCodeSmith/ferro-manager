@@ -40,6 +40,8 @@ pub struct Panel {
     folder_order: gtk::CustomSorter,
     time: gtk::ColumnViewColumn,
     insert_moves: Cell<bool>,
+    /// The person marked items with Space or Insert, so moving keeps them.
+    marking: Cell<bool>,
     store: gio::ListStore,
     selection: gtk::MultiSelection,
     view: gtk::ColumnView,
@@ -140,6 +142,7 @@ impl Panel {
             folder_order,
             time,
             insert_moves: Cell::new(options.insert_moves_down),
+            marking: Cell::default(),
             store,
             selection,
             view,
@@ -197,6 +200,9 @@ impl Panel {
         click.set_propagation_phase(gtk::PropagationPhase::Capture);
         let weak = Rc::downgrade(self);
         click.connect_pressed(move |_, _, _, _| {
+            if let Some(panel) = weak.upgrade() {
+                panel.marking.set(false);
+            }
             if let Some(panel) = weak.upgrade()
                 && let Some(call) = &*panel.on_focus.borrow()
             {
@@ -358,28 +364,62 @@ impl Panel {
         found
     }
 
-    /// Adds the row with the focus to the selection, or takes it out, and goes to the next row.
-    pub fn toggle_selection(&self) {
-        let selected = self.selection.selection();
+    /// The position of the row with the focus.
+    fn find_focus(&self) -> Option<u32> {
         // The first cell knows its position, see `name_column`.
         let mut row = self.view.root().and_then(|root| root.focus());
         while let Some(widget) = row.take_if(|w| w.type_().name() != "GtkColumnViewRowWidget") {
             row = widget.parent();
         }
-        let name = row.and_then(|row| row.first_child()?.first_child());
-        let position = name.and_then(|name| name.widget_name().parse().ok());
-        let position = position.unwrap_or_else(|| selected.maximum());
-        if position >= self.selection.n_items() {
-            return;
-        }
-        if selected.contains(position) {
+        row?.first_child()?.first_child()?.widget_name().parse().ok()
+    }
+
+    /// Marks the row with the focus or takes the mark away, and goes to the next row.
+    pub fn toggle_selection(&self) {
+        let selected = self.selection.selection();
+        let position = self.find_focus().unwrap_or_else(|| selected.maximum());
+        let Some(object) = self.selection.item(position) else { return };
+        // The row that the arrow keys reached is selected, but nobody marked it yet.
+        let is_only_reached =
+            !self.marking.get() && selected.size() == 1 && selected.contains(position);
+        let is_marked = selected.contains(position) && !is_only_reached;
+        if is_marked || leads_up(&entry_of(&object)) {
             self.selection.unselect_item(position);
         } else {
             self.selection.select_item(position, false);
         }
+        self.marking.set(!self.selection.selection().is_empty());
         let step = u32::from(self.insert_moves.get());
-        let next = (position + step).min(self.selection.n_items() - 1);
-        self.view.scroll_to(next, None, gtk::ListScrollFlags::FOCUS, None);
+        self.focus_row(position.saturating_add(step));
+    }
+
+    fn focus_row(&self, position: u32) {
+        let last = self.selection.n_items().saturating_sub(1);
+        self.view.scroll_to(position.min(last), None, gtk::ListScrollFlags::FOCUS, None);
+    }
+
+    /// Moves without losing the marks. Returns whether there are marks and the key moves.
+    pub fn move_past_marks(&self, key: &str) -> bool {
+        if !self.marking.get() {
+            return false;
+        }
+        let Some(position) = self.find_focus() else { return false };
+        let page = self.count_rows_of_page();
+        self.focus_row(match key {
+            "Up" => position.saturating_sub(1),
+            "Down" => position.saturating_add(1),
+            "PageUp" => position.saturating_sub(page),
+            "PageDown" => position.saturating_add(page),
+            "Home" => 0,
+            "End" => u32::MAX,
+            _ => return false,
+        });
+        true
+    }
+
+    fn count_rows_of_page(&self) -> u32 {
+        let row = self.view.root().and_then(|root| root.focus()).map_or(1, |row| row.height());
+        u32::try_from(self.view.height() / row.max(1)).unwrap_or(1).saturating_sub(2).max(1)
     }
 
     fn open_row(self: &Rc<Self>, position: u32) {
@@ -576,7 +616,10 @@ impl Panel {
         };
         let keep: Vec<OsString> = match then {
             Then::Top => Vec::new(),
-            Then::Name(name) => vec![name],
+            Then::Name(name) => {
+                self.marking.set(false);
+                vec![name]
+            }
             Then::Keep => {
                 self.selected_objects().iter().map(|object| entry_of(object).name.clone()).collect()
             }
@@ -607,6 +650,7 @@ impl Panel {
         if !rows.is_empty() {
             let mut goal = if selected.is_empty() { 0 } else { selected.minimum() };
             if selected.is_empty() {
+                self.marking.set(false);
                 // The selected items are gone, so the next one takes their place.
                 if reading_again && top != u32::MAX {
                     goal = top.min(self.selection.n_items() - 1);

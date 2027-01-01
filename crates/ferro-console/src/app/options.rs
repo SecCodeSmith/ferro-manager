@@ -72,7 +72,7 @@ impl App {
                 ("Show hidden files", |o| &mut o.hidden_files),
                 ("Folders before files", |o| &mut o.folders_first),
                 ("Show the time of the last change", |o| &mut o.show_time),
-                ("Insert selects and moves down", |o| &mut o.insert_moves_down),
+                ("Space and Insert move down", |o| &mut o.insert_moves_down),
             ],
         );
     }

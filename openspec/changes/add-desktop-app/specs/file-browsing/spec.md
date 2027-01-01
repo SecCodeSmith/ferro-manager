@@ -71,3 +71,10 @@ Above each panel there SHALL be a button for the home folder, the root folder, e
 #### Scenario: Open server
 - **WHEN** a connection opens or closes
 - **THEN** its button appears or goes away in both panels
+
+### Requirement: The window can always be closed
+The window SHALL show its own buttons for minimizing, maximizing and closing. The theme of the desktop MUST NOT hide them.
+
+#### Scenario: Buttons of the window
+- **WHEN** Ferro runs on a desktop with its own theme for window buttons, such as KDE Plasma
+- **THEN** the three buttons are visible, on the side that the desktop uses

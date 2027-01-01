@@ -70,7 +70,7 @@ pub const OTHER_KEYS: &[(&str, &str)] = &[
     ("Tab", "Other panel"),
     ("Enter", "Open"),
     ("Backspace", "Folder above"),
-    ("Insert", "Select or not, and go on"),
+    ("Space or Insert", "Select or not, and go on"),
     ("Shift+Up, Shift+Down", "Select several"),
     ("Ctrl+A", "Select all"),
     ("Escape", "Close a menu or a window"),

@@ -11,6 +11,7 @@ mod menu;
 mod names;
 mod options;
 mod server_files;
+mod title;
 mod view;
 
 use std::cell::{Cell, RefCell};
@@ -197,6 +198,7 @@ fn weak_call(app: &Rc<App>, call: impl Fn(&Rc<App>) + 'static) -> impl Fn() + 's
 impl App {
     fn build_header(self: &Rc<Self>) -> gtk::HeaderBar {
         let bar = gtk::HeaderBar::new();
+        title::add_window_buttons(&bar, &self.window);
         let button = |icon: &str, tip: &'static str, command: &'static str| {
             let button = gtk::Button::builder().icon_name(icon).tooltip_text(tip).build();
             button.set_focusable(false);
@@ -214,7 +216,9 @@ impl App {
         bar.pack_start(&button("go-previous-symbolic", "Back", "back"));
         bar.pack_start(&button("go-next-symbolic", "Forward", "forward"));
         bar.pack_start(&button("go-up-symbolic", "Up", "up"));
-        bar.pack_end(&button("weather-clear-night-symbolic", "Dark or light", "dark"));
+        let dark = button("", "Dark or light", "dark");
+        dark.set_child(Some(&title::Sign::Moon.build()));
+        bar.pack_end(&dark);
         bar.pack_end(&button("view-reveal-symbolic", "Hidden files", "hidden"));
         bar.pack_end(&button("document-open-recent-symbolic", "History", "history"));
         bar

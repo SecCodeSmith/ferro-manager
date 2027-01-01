@@ -15,8 +15,12 @@ Every function of Ferro MUST be reachable with the keyboard alone. The mouse SHA
 - **THEN** it can be paused, continued and cancelled with Tab and Enter
 
 #### Scenario: Selecting in a long folder
-- **WHEN** Insert is pressed in a folder with several hundred items
+- **WHEN** Space or Insert is pressed in a folder with several hundred items
 - **THEN** exactly the item with the focus is selected or not
+
+#### Scenario: Marks stay
+- **WHEN** items are marked with Space and the person moves on with the arrow keys
+- **THEN** the marks stay, and other items can be marked too
 
 #### Scenario: Resting mouse
 - **WHEN** a menu opens under a mouse pointer that does not move
