@@ -1,5 +1,5 @@
 use std::fs::{File, Metadata, OpenOptions};
-use std::os::unix::fs::OpenOptionsExt;
+use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 
 /// The folder that is always there.
@@ -23,6 +23,22 @@ pub fn create_private_file(path: &Path) -> std::io::Result<File> {
 /// Names with a dot are hidden everywhere, and Linux has nothing else.
 pub fn is_hidden(_item: &Metadata) -> bool {
     false
+}
+
+/// What a file with several names has in common with its other names.
+pub fn read_hard_link(item: &Metadata) -> Option<(u64, u64)> {
+    (item.nlink() > 1).then(|| (item.dev(), item.ino()))
+}
+
+/// Folders that are not on a disk, such as `/proc`. They can claim any size.
+pub fn read_system_folders() -> Vec<PathBuf> {
+    let mounts = std::fs::read_to_string("/proc/mounts").unwrap_or_default();
+    let folder = |line: &str| {
+        let mut words = line.split(' ').skip(1);
+        let folder = words.next()?;
+        matches!(words.next()?, "proc" | "sysfs").then(|| folder.into())
+    };
+    mounts.lines().filter_map(folder).collect()
 }
 
 /// The free bytes of the disk with this folder.

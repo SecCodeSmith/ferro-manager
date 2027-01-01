@@ -11,6 +11,7 @@ use tempfile::TempDir;
 
 use super::*;
 use crate::draw::Abilities;
+use crate::panel::Sort;
 use crate::server::Server;
 
 const ABILITIES: Abilities = Abilities { exact_colours: true, round_corners: true, tick: "✓" };
@@ -754,6 +755,126 @@ fn move_and_delete_on_server() {
     test.keys(&[KeyCode::F(8), KeyCode::Tab, KeyCode::Enter]);
     assert!(!server.path("home/folder").exists());
     assert_eq!(test.app.note(), Some("Deleted folder permanently."));
+}
+
+/// Waits for the work of a function, and its window.
+fn wait_for_work(test: &mut Test) {
+    while test.app.work.is_some() {
+        test.app.update();
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    test.settle();
+}
+
+/// Presses Enter in the form for finding files.
+fn find_files(test: &mut Test, name: &str, text: &str) {
+    test.press(KeyCode::F(7), KeyModifiers::ALT);
+    assert_eq!(test.title(), "Find files");
+    test.type_text(name);
+    test.keys(&[KeyCode::Tab]);
+    test.type_text(text);
+    test.app.handle_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
+    wait_for_work(test);
+}
+
+/// The name under the cursor of the active panel.
+fn under_cursor(test: &mut Test) -> String {
+    let panel = test.app.active_panel();
+    panel.entry(panel.cursor).map_or("..".into(), |entry| entry.shown.clone())
+}
+
+/// Scenario: Go to a found item
+/// Scenario: Go to a hidden item
+/// Scenario: Search again
+#[test]
+fn find() {
+    let mut test = Test::new();
+    fs::write(test.root.join("from/photos/trip.txt"), "by train").unwrap();
+    fs::write(test.root.join("from/photos/.trip.old"), "").unwrap();
+    find_files(&mut test, "TRIP", "Train");
+    let screen = test.screen();
+    for text in ["1 item found. 2 folders searched.", "trip.txt", "8 B", "New search", "Go to"] {
+        assert!(screen.contains(text), "{text}\n{screen}");
+    }
+    test.keys(&[KeyCode::Enter]);
+    assert_eq!(test.app.panels[0].place.path, test.root.join("from/photos"));
+    assert_eq!(under_cursor(&mut test), "trip.txt");
+
+    test.keys(&[KeyCode::Backspace]);
+    find_files(&mut test, "tripp", "");
+    assert!(test.screen().contains("0 items found."));
+    test.keys(&[KeyCode::Right, KeyCode::Enter]);
+    assert_eq!(test.app.dialogs[0].value(0), "tripp");
+    test.keys(&[KeyCode::Backspace, KeyCode::Tab, KeyCode::Tab, KeyCode::Char(' ')]);
+    test.app.handle_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
+    wait_for_work(&mut test);
+    assert!(test.screen().contains("2 items found."));
+    test.keys(&[KeyCode::Home, KeyCode::Enter]);
+    assert_eq!(test.title(), ".trip.old is hidden");
+    test.keys(&[KeyCode::Enter]);
+    assert_eq!(test.app.panels[0].place.path, test.root.join("from/photos"));
+}
+
+/// Scenario: Sizes after reading again
+/// Scenario: Sort folders by size
+#[test]
+fn folder_sizes() {
+    let mut test = Test::new();
+    for (name, size) in [("photos/a", 3000), ("small/a", 5), ("tiny/a", 1)] {
+        let path = test.root.join("from").join(name);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, vec![0; size]).unwrap();
+    }
+    let count = |test: &mut Test| {
+        test.app.run_command("folder-size");
+        wait_for_work(test);
+        test.app.note().unwrap().to_string()
+    };
+    test.app.active_panel().refresh();
+    test.settle();
+    test.app.active_panel().cursor = 0;
+    assert_eq!(count(&mut test), "3 folders hold 2.9 KB.");
+    fs::create_dir(test.root.join("from/new")).unwrap();
+    test.app.active_panel().refresh();
+    test.settle();
+    test.app.active_panel().sort_by(Sort::Size, true);
+    let panel = test.app.active_panel();
+    let folders = panel.entries.iter().filter(|entry| entry.folder);
+    let rows: Vec<_> = folders.map(|e| (e.shown.as_str(), e.size, e.counted)).collect();
+    let sorted = [("photos", 3000, true), ("small", 5, true), ("tiny", 1, true), ("new", 0, false)];
+    assert_eq!(rows, sorted);
+    test.on("tiny");
+    assert_eq!(count(&mut test), "tiny holds 1 B.");
+    assert_eq!(under_cursor(&mut test), "tiny");
+}
+
+/// Scenario: Search on a server
+/// Scenario: Connection is lost in a search
+/// Scenario: Count folders on a server
+#[test]
+fn find_on_server() {
+    let (mut test, server) = on_server();
+    fs::create_dir(server.path("home/folder/deep")).unwrap();
+    fs::write(server.path("home/folder/deep/b.conf"), "x".repeat(100_000) + "Port 22").unwrap();
+    fs::write(server.path("home/folder/c.conf"), "\0port 22").unwrap();
+    test.on("folder");
+    test.app.run_command("folder-size");
+    wait_for_work(&mut test);
+    assert_eq!(test.app.note(), Some("folder holds 98 KB."));
+    assert!(test.screen().contains("98 KB"));
+
+    find_files(&mut test, "*.conf", "");
+    assert!(test.screen().contains("3 items found. 3 folders searched."));
+    test.keys(&[KeyCode::Esc]);
+    find_files(&mut test, "", "port 22");
+    let screen = test.screen();
+    assert!(screen.contains("1 item found.") && screen.contains("folder/deep/b.conf"), "{screen}");
+    test.keys(&[KeyCode::Enter]);
+    assert_eq!(test.app.active_panel().selected(), [server.there("home/folder/deep/b.conf")]);
+
+    test.app.connections[0].close();
+    find_files(&mut test, "", "");
+    assert!(test.screen().contains("The connection was lost."), "{}", test.screen());
 }
 
 /// Above `C:\` there are the other disks.

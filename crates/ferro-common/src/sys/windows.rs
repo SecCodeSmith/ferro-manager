@@ -42,6 +42,16 @@ pub fn is_hidden(item: &Metadata) -> bool {
     item.file_attributes() & co::FILE_ATTRIBUTE::HIDDEN.raw() != 0
 }
 
+/// Windows tells this only about open files.
+pub fn read_hard_link(_item: &Metadata) -> Option<(u64, u64)> {
+    None
+}
+
+/// Every folder is on a disk.
+pub fn read_system_folders() -> Vec<PathBuf> {
+    Vec::new()
+}
+
 /// The free bytes of the disk with this folder.
 pub fn read_free_space(folder: &Path) -> Option<u64> {
     // A share needs the last `\`.

@@ -11,6 +11,7 @@ pub mod folder_size;
 pub mod link;
 pub mod rename;
 pub mod select;
+mod tree;
 
 use std::collections::HashSet;
 use std::ffi::OsString;

@@ -119,10 +119,13 @@ Both apps start with the same keys:
 | Ctrl+O | Output of the commands |
 | F1, F10 | All keys, exit |
 | Ctrl+R | Read both folders again |
+| Alt+F7 or Ctrl+F | Find files by name or by a text inside |
 | Ctrl+Z, Ctrl+J | Undo, history |
 | Ctrl+L, Ctrl+H | Type a path, show hidden files |
 
 In the console app Alt+Enter puts the selected names into the command, and Alt+P and Alt+N bring back earlier commands. Commands have the whole terminal, so `vim` and `top` work. F3 uses the program in `PAGER`, and F4 the one in `VISUAL` or `EDITOR`. In the desktop app F4 opens the text editor of your desktop.
+
+F9, A, Z counts the size of the selected folders, or of all folders if the cursor is on the first row. This and finding files also work on servers, and neither follows links.
 
 ### Your own keys
 
