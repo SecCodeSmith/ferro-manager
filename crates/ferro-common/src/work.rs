@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use ferro_core::{Answer, Event, Job, JobKind, Phase, Progress, Report, Request};
-use ferro_remote::{Connection, Place, Transfer};
+use ferro_remote::{Connection, Place, Removal, Transfer};
 
 use crate::format;
 
@@ -119,26 +119,33 @@ impl RunningJob for Job {
     }
 }
 
-/// A copy from or to a server.
-pub struct ServerCopy {
+/// A copy, move or delete with a server.
+pub struct ServerJob {
     transfer: Transfer,
     from: Place,
-    to: Place,
+    /// Nothing for a delete.
+    to: Option<Place>,
 }
 
-impl ServerCopy {
-    pub fn start(
+impl ServerJob {
+    pub fn copy_or_move(
+        moving: bool,
         from: Place,
         sources: Vec<PathBuf>,
         to: Place,
         on_conflict: Option<Answer>,
     ) -> Result<Self, ferro_core::Error> {
-        let transfer = Transfer::start(&from, sources, &to, on_conflict)?;
-        Ok(Self { transfer, from, to })
+        let start = if moving { Transfer::start_move } else { Transfer::start };
+        let transfer = start(&from, sources, &to, on_conflict)?;
+        Ok(Self { transfer, from, to: Some(to) })
+    }
+
+    pub fn delete(from: Place, removal: Removal) -> Self {
+        Self { transfer: removal.start(), from, to: None }
     }
 }
 
-impl RunningJob for ServerCopy {
+impl RunningJob for ServerJob {
     fn progress(&self) -> Progress {
         self.transfer.progress()
     }
@@ -161,7 +168,7 @@ impl RunningJob for ServerCopy {
         self.transfer.report()
     }
     fn ends(&self) -> Ends<'_> {
-        Ends { from: Some(&self.from), to: Some(&self.to) }
+        Ends { from: Some(&self.from), to: self.to.as_ref() }
     }
 }
 

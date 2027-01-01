@@ -21,7 +21,7 @@ These four functions worked only on this computer. To change one line in a file 
 ## Out of scope
 
 - Undo on servers. The journal needs inode numbers and locks that SFTP does not have.
-- Moving, deleting and running commands on a server.
+- Moving and deleting, which is the change `add-server-move-delete`, and running commands on a server.
 
 ## Impact
 

@@ -1,4 +1,4 @@
-//! Copying between this computer and a server.
+//! Copying and moving between this computer and a server, and on a server.
 
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
@@ -14,7 +14,7 @@ use crate::place::Place;
 use crate::storage::{Info, SourceStorage, TargetStorage, find_free_path, replace_in_steps};
 
 #[derive(Default)]
-struct Control {
+pub(crate) struct Control {
     paused: bool,
     cancelled: bool,
     events: VecDeque<Event>,
@@ -23,19 +23,47 @@ struct Control {
 }
 
 #[derive(Default)]
-struct Shared {
+pub(crate) struct Shared {
     control: Mutex<Control>,
     changed: Condvar,
-    progress: Mutex<Progress>,
+    pub(crate) progress: Mutex<Progress>,
 }
 
-fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+impl Shared {
+    /// Waits while the job is paused. A cancelled job goes no further.
+    pub(crate) fn wait_while_paused(&self) -> Result<(), Reason> {
+        let mut control = lock(&self.control);
+        while control.paused && !control.cancelled {
+            lock(&self.progress).phase = Phase::Paused;
+            control = self.changed.wait(control).unwrap_or_else(PoisonError::into_inner);
+        }
+        if control.cancelled {
+            return Err(Reason::Cancelled);
+        }
+        lock(&self.progress).phase = Phase::Running;
+        Ok(())
+    }
+
+    /// Hands over the result.
+    pub(crate) fn publish_end(&self, items: Vec<ItemReport>) {
+        lock(&self.progress).phase = Phase::Ended;
+        let mut control = lock(&self.control);
+        // A cancel that came after the last item changed nothing.
+        let stopped = items.iter().any(|item| item.reason == Some(Reason::Cancelled));
+        let outcome = if stopped { Outcome::Cancelled } else { Outcome::Finished };
+        control.report = Some(Report { outcome, items });
+        control.events.push_back(Event::Ended);
+        self.changed.notify_all();
+    }
+}
+
+pub(crate) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// A running copy. Dropping it cancels the copy.
+/// A running copy, move or delete. Dropping it cancels the job.
 pub struct Transfer {
-    shared: Arc<Shared>,
+    pub(crate) shared: Arc<Shared>,
 }
 
 impl Drop for Transfer {
@@ -53,6 +81,31 @@ impl Transfer {
         target: &Place,
         on_conflict: Option<Answer>,
     ) -> Result<Self, Error> {
+        Self::start_worker(from, sources, target, on_conflict, None)
+    }
+
+    /// Moves the items into the target folder. An original is removed only after its copy is
+    /// complete.
+    pub fn start_move(
+        from: &Place,
+        sources: Vec<PathBuf>,
+        target: &Place,
+        on_conflict: Option<Answer>,
+    ) -> Result<Self, Error> {
+        let originals = Originals {
+            storage: from.target_storage(),
+            can_rename: from.is_on_same_machine(target),
+        };
+        Self::start_worker(from, sources, target, on_conflict, Some(originals))
+    }
+
+    fn start_worker(
+        from: &Place,
+        sources: Vec<PathBuf>,
+        target: &Place,
+        on_conflict: Option<Answer>,
+        originals: Option<Originals>,
+    ) -> Result<Self, Error> {
         if from.is_on_same_machine(target) {
             for source in &sources {
                 if source.parent() == Some(&target.path) {
@@ -68,6 +121,7 @@ impl Transfer {
             shared: Arc::clone(&shared),
             from: from.source_storage(),
             to: target.target_storage(),
+            originals,
             always: on_conflict,
             items: Vec::new(),
         };
@@ -136,10 +190,19 @@ struct Item {
     reason: Option<Reason>,
 }
 
+/// What only a move needs: the right to change the place where the items come from.
+struct Originals {
+    storage: Box<dyn TargetStorage>,
+    /// Both ends are on the same machine, so most items need only a new path.
+    can_rename: bool,
+}
+
 struct Worker {
     shared: Arc<Shared>,
     from: Box<dyn SourceStorage>,
     to: Box<dyn TargetStorage>,
+    /// Nothing for a copy.
+    originals: Option<Originals>,
     /// The answer for all conflicts.
     always: Option<Answer>,
     items: Vec<Item>,
@@ -153,10 +216,22 @@ enum Way {
 
 const BLOCK: usize = 256 * 1024;
 
+fn make_name(end: &str) -> Result<String, Reason> {
+    random_name(end).map_err(|e| Reason::System(e.to_string()))
+}
+
+fn size_of_content((info, _): &Info) -> u64 {
+    if info.kind == Kind::File { info.size } else { 0 }
+}
+
+fn explain_left_original(reason: Reason) -> Reason {
+    Reason::System(format!("it was copied, but the original stays: {reason}"))
+}
+
 impl Worker {
     fn run(mut self, sources: &[PathBuf], target: &Path) {
         for source in sources {
-            if let Err(reason) = self.list_source(source) {
+            if let Err(reason) = self.move_or_list_source(source, target) {
                 self.add_item(source.clone(), None, None, Some(reason));
             }
         }
@@ -178,6 +253,7 @@ impl Worker {
             }
             lock(&self.shared.progress).items_done = index + 1;
         }
+        self.remove_moved_folders();
         let items = self.items.into_iter().map(|item| ItemReport {
             source: item.source,
             target: item.target,
@@ -185,15 +261,34 @@ impl Worker {
             reason: item.reason,
             notes: Vec::new(),
         });
-        let items: Vec<ItemReport> = items.collect();
-        lock(&self.shared.progress).phase = Phase::Ended;
-        let mut control = lock(&self.shared.control);
-        // A cancel that came after the last item changed nothing.
-        let stopped = items.iter().any(|item| item.reason == Some(Reason::Cancelled));
-        let outcome = if stopped { Outcome::Cancelled } else { Outcome::Finished };
-        control.report = Some(Report { outcome, items });
-        control.events.push_back(Event::Ended);
-        self.shared.changed.notify_all();
+        self.shared.publish_end(items.collect());
+    }
+
+    /// Moves a whole item with one request, if that is possible. Otherwise lists everything in it.
+    fn move_or_list_source(&mut self, source: &Path, folder: &Path) -> Result<(), Reason> {
+        if self.can_rename()
+            && let Some(name) = source.file_name()
+            && !lock(&self.shared.control).cancelled
+        {
+            let info = self.from.read_info(source)?.ok_or(Reason::NotFound)?;
+            let target = folder.join(name);
+            if self.to.read_info(&target)?.is_none()
+                && self.to.rename_without_replacing(source, &target).is_ok()
+            {
+                self.add_item(source.to_path_buf(), None, Some(info), None);
+                if let Some(item) = self.items.last_mut() {
+                    item.status = Status::Done;
+                    item.target = Some(target);
+                }
+                lock(&self.shared.progress).bytes_done += size_of_content(&info);
+                return Ok(());
+            }
+        }
+        self.list_source(source)
+    }
+
+    fn can_rename(&self) -> bool {
+        self.originals.as_ref().is_some_and(|originals| originals.can_rename)
     }
 
     fn add_item(
@@ -205,11 +300,7 @@ impl Worker {
     ) {
         let mut progress = lock(&self.shared.progress);
         progress.items_total += 1;
-        if let Some((info, _)) = &info
-            && info.kind == Kind::File
-        {
-            progress.bytes_total += info.size;
-        }
+        progress.bytes_total += info.as_ref().map_or(0, size_of_content);
         drop(progress);
         let status = if reason.is_some() { Status::Failed } else { Status::Pending };
         self.items.push(Item { source, parent, info, target: None, status, reason });
@@ -249,16 +340,7 @@ impl Worker {
         if self.from.is_lost() || self.to.is_lost() {
             return Err(Reason::System(crate::Error::Lost.to_string()));
         }
-        let mut control = lock(&self.shared.control);
-        while control.paused && !control.cancelled {
-            lock(&self.shared.progress).phase = Phase::Paused;
-            control = self.shared.changed.wait(control).unwrap_or_else(PoisonError::into_inner);
-        }
-        if control.cancelled {
-            return Err(Reason::Cancelled);
-        }
-        lock(&self.shared.progress).phase = Phase::Running;
-        Ok(())
+        self.shared.wait_while_paused()
     }
 
     fn copy_item(&mut self, index: usize, root: &Path) -> Result<PathBuf, Reason> {
@@ -282,9 +364,30 @@ impl Worker {
         match info.0.kind {
             Kind::Folder => self.copy_folder(&source, &info, target),
             Kind::File => self.copy_file(&source, &info, &folder, target),
+            Kind::Link | Kind::Special if self.can_rename() => {
+                self.rename_other(&source, &info, target)
+            }
             Kind::Link => Err(Reason::System("links are not copied between computers".into())),
             Kind::Special => Err(Reason::Special),
         }
+    }
+
+    /// Moves something that cannot be copied.
+    fn rename_other(
+        &mut self,
+        source: &Path,
+        info: &Info,
+        target: PathBuf,
+    ) -> Result<PathBuf, Reason> {
+        let target = match self.to.read_info(&target)? {
+            None => target,
+            Some(there) => match self.decide_conflict(source, info, &target, &there)? {
+                Way::Use(path) => path,
+                Way::Replace(_) => return Err(Reason::Exists),
+            },
+        };
+        self.to.rename_without_replacing(source, &target)?;
+        Ok(target)
     }
 
     fn copy_folder(
@@ -295,7 +398,10 @@ impl Worker {
     ) -> Result<PathBuf, Reason> {
         loop {
             match self.to.create_folder(&target, info.1) {
-                Ok(()) => return Ok(target),
+                Ok(()) => {
+                    self.flush_name(&target)?;
+                    return Ok(target);
+                }
                 Err(Reason::Exists) => {}
                 Err(reason) => return Err(reason),
             }
@@ -322,8 +428,19 @@ impl Worker {
             Some(there) => self.decide_conflict(source, info, &target, &there)?,
             None => Way::Use(target),
         };
-        let name = |end| random_name(end).map_err(|e| Reason::System(e.to_string()));
-        let part = folder.join(name("part")?);
+        if self.can_rename() {
+            match self.rename_file(source, &way) {
+                Ok(path) => {
+                    lock(&self.shared.progress).bytes_done += info.0.size;
+                    return Ok(path);
+                }
+                // Another file system on the server, for example. A copy works there.
+                Err(Reason::System(_) | Reason::Exists)
+                    if !self.to.is_lost() && self.from.read_info(source)?.is_some() => {}
+                Err(reason) => return Err(reason),
+            }
+        }
+        let part = folder.join(make_name("part")?);
         let before = lock(&self.shared.progress).bytes_done;
         let result = self.copy_content(source, info, &part).and_then(|()| {
             loop {
@@ -339,13 +456,13 @@ impl Worker {
                         Err(reason) => return Err(reason),
                     },
                     Way::Replace(path) => {
-                        replace_in_steps(&*self.to, &part, path, &folder.join(name("old")?))?;
+                        replace_in_steps(&*self.to, &part, path, &folder.join(make_name("old")?))?;
                         return Ok(path.clone());
                     }
                 }
             }
         });
-        result.map_err(|reason| {
+        let result = result.map_err(|reason| {
             lock(&self.shared.progress).bytes_done = before + info.0.size;
             // Only a file that this transfer created has this name.
             match self.to.remove_file(&part) {
@@ -355,6 +472,103 @@ impl Worker {
                 )),
                 _ => reason,
             }
+        });
+        let copy = result?;
+        if let Some(originals) = &self.originals {
+            self.flush_name(&copy)?;
+            self.remove_original(&*originals.storage, source, info, &copy)?;
+        }
+        Ok(copy)
+    }
+
+    fn rename_file(&self, source: &Path, way: &Way) -> Result<PathBuf, Reason> {
+        match way {
+            Way::Use(path) => self.to.rename_without_replacing(source, path).map(|()| path.clone()),
+            Way::Replace(path) => {
+                let aside = path.with_file_name(make_name("old")?);
+                replace_in_steps(&*self.to, source, path, &aside).map(|()| path.clone())
+            }
+        }
+    }
+
+    /// The original of a move may go only when its copy survives a power failure.
+    fn flush_name(&self, path: &Path) -> Result<(), Reason> {
+        match path.parent().filter(|_| self.originals.is_some()) {
+            Some(folder) => self.to.flush_folder(folder),
+            None => Ok(()),
+        }
+    }
+
+    /// Removes the original of a finished copy. It is put aside first. If the copy is then gone as
+    /// well, both paths lead to the same file, for example through a connection to this computer.
+    fn remove_original(
+        &self,
+        storage: &dyn TargetStorage,
+        source: &Path,
+        info: &Info,
+        copy: &Path,
+    ) -> Result<(), Reason> {
+        let aside = source.with_file_name(make_name("old")?);
+        storage.rename_without_replacing(source, &aside).map_err(explain_left_original)?;
+        let check = || {
+            let there = self.to.read_info(copy)?;
+            if !there.is_some_and(|(there, _)| there.size == info.0.size) {
+                return Err(Reason::System("source and target are the same item".into()));
+            }
+            match storage.read_info(&aside)? {
+                Some((now, _)) if now == info.0 => storage.remove_file(&aside),
+                _ => Err(Reason::Changed),
+            }
+        };
+        check().map_err(|reason| match storage.rename_without_replacing(&aside, source) {
+            Ok(()) => explain_left_original(reason),
+            Err(_) => Reason::System(format!(
+                "it was copied, but the original is left as {}: {reason}",
+                aside.display()
+            )),
+        })
+    }
+
+    /// Removes the original folders that are empty now, from the inside to the outside.
+    fn remove_moved_folders(&mut self) {
+        let Some(originals) = &self.originals else { return };
+        for index in (0..self.items.len()).rev() {
+            let item = &self.items[index];
+            let is_folder = item.info.is_some_and(|(info, _)| info.kind == Kind::Folder);
+            let Some(target) = item.target.as_ref().filter(|_| is_folder) else { continue };
+            // A folder that moved as a whole is not there any more.
+            let result = match self.from.read_info(&item.source) {
+                Ok(None) => continue,
+                Ok(Some(_)) => self.remove_original_folder(&*originals.storage, item, target),
+                Err(reason) => Err(reason),
+            };
+            if let Err(reason) = result {
+                let item = &mut self.items[index];
+                let is_kept = reason == Reason::NotEmpty;
+                item.status = if is_kept { Status::Skipped } else { Status::Failed };
+                item.reason = Some(reason);
+            }
+        }
+    }
+
+    fn remove_original_folder(
+        &self,
+        storage: &dyn TargetStorage,
+        item: &Item,
+        copy: &Path,
+    ) -> Result<(), Reason> {
+        if !self.from.list_folder(&item.source)?.is_empty() {
+            return Err(Reason::NotEmpty);
+        }
+        let aside = item.source.with_file_name(make_name("old")?);
+        storage.rename_without_replacing(&item.source, &aside).map_err(explain_left_original)?;
+        let check = || match self.to.read_info(copy)? {
+            Some(_) => storage.remove_folder(&aside),
+            None => Err(Reason::System("source and target are the same item".into())),
+        };
+        check().map_err(|reason| match storage.rename_without_replacing(&aside, &item.source) {
+            Ok(()) => reason,
+            Err(_) => Reason::System(format!("the folder is now {}: {reason}", aside.display())),
         })
     }
 

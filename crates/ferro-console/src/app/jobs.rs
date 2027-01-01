@@ -5,13 +5,13 @@ use std::time::Instant;
 
 use ferro_common::ask::{self, Look, Reply};
 use ferro_common::format;
-use ferro_common::work::{About, Meter, RunningJob, ServerCopy, find_target};
+use ferro_common::work::{About, Meter, RunningJob, ServerJob, find_target};
 use ferro_core::{
     Error, Event, Interrupted, Job, JobKind, Options as JobOptions, Outcome, Phase, Plan, Question,
     Report, Request,
 };
 
-use ferro_remote::Place;
+use ferro_remote::{Place, Removal};
 
 use super::{App, Running};
 use crate::dialog::Dialog;
@@ -26,9 +26,6 @@ impl App {
         let sources = self.active_panel().selected();
         if sources.is_empty() {
             return;
-        }
-        if moving && self.panels.iter().any(|panel| !panel.place.is_local()) {
-            return self.show_note(ask::NO_MOVE_ON_SERVER);
         }
         let (ask, word) = match moving {
             true => (self.options.confirm_move, "Move"),
@@ -51,25 +48,25 @@ impl App {
             return self.plan_job(request, sources);
         }
         let about = About {
-            kind: JobKind::Copy,
+            kind: if moving { JobKind::Move } else { JobKind::Copy },
             what: names(&sources),
             sources: sources.clone(),
             target: Some(PathBuf::from(ask::target_name(&to))),
         };
-        match ServerCopy::start(from, sources, to, self.options.conflict_answer()) {
+        match ServerJob::copy_or_move(moving, from, sources, to, self.options.conflict_answer()) {
             Ok(copy) => {
                 self.active_panel().picked.clear();
                 self.add_running_job(Box::new(copy), about);
             }
-            Err(e) => self.show_error("Nothing was copied", &e),
+            Err(e) => self.show_error("Nothing was changed", &e),
         }
     }
 
     pub(super) fn request_trash(&mut self) {
-        if !self.active_panel().place.is_local() {
-            return self.show_note(ask::NOT_ON_SERVER);
+        let (place, paths) = (self.active_panel().place.clone(), self.active_panel().selected());
+        if !place.is_local() {
+            return self.request_server_delete(place, paths);
         }
-        let paths = self.active_panel().selected();
         if !paths.is_empty() {
             let title = format!("Move {} to trash?", names(&paths));
             let ask = self.options.confirm_trash;
@@ -80,13 +77,51 @@ impl App {
     }
 
     pub(super) fn request_delete(&mut self) {
-        if !self.active_panel().place.is_local() {
-            return self.show_note(ask::NOT_ON_SERVER);
+        let (place, paths) = (self.active_panel().place.clone(), self.active_panel().selected());
+        if !place.is_local() {
+            return self.request_server_delete(place, paths);
         }
-        let paths = self.active_panel().selected();
         if !paths.is_empty() {
             self.plan_job(Request::Delete(paths.clone()), paths);
         }
+    }
+
+    /// Lists everything on the server, and asks before it is deleted.
+    fn request_server_delete(&mut self, place: Place, paths: Vec<PathBuf>) {
+        if paths.is_empty() {
+            return;
+        }
+        let (from, sources) = (place.clone(), paths.clone());
+        self.wait_for(
+            &format!("Looking into {}", names(&paths)),
+            move || Removal::plan(&from, &sources),
+            move |app, removal| match removal {
+                Ok(removal) => app.confirm_server_delete(place, paths, removal),
+                Err(e) => app.show_error("Nothing was deleted", &e),
+            },
+        );
+    }
+
+    fn confirm_server_delete(&mut self, place: Place, paths: Vec<PathBuf>, removal: Removal) {
+        let (what, count) = (names(&paths), removal.item_count());
+        let title = format!("Delete {what} permanently from {}?", ask::target_name(&place));
+        let text = ask::describe_delete(paths.len(), count, None);
+        let mut dialog = Dialog::new(&title, &format!("{} {text}", ask::NO_TRASH_ON_SERVER));
+        if paths.len() > 1 {
+            let word = |path| if removal.is_folder(path) { "Folder" } else { "" };
+            dialog = dialog.facts(paths.iter().map(|path| (format::name(path), word(path).into())));
+        }
+        let word = format!("Delete {}", format::items(count));
+        let dialog = dialog.close("Cancel", Look::Plain).button(&word, Look::Danger, {
+            move |app, _| {
+                let (sources, what) = (paths.clone(), what.clone());
+                let about = About { kind: JobKind::Delete, what, sources, target: None };
+                app.active_panel().picked.clear();
+                let job = ServerJob::delete(place.clone(), removal.clone());
+                app.add_running_job(Box::new(job), about);
+            }
+        });
+        self.show_dialog(dialog.start_safe());
     }
 
     pub(super) fn plan_job(&mut self, request: Request, sources: Vec<PathBuf>) {

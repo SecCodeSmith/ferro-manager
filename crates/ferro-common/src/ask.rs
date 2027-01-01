@@ -12,8 +12,7 @@ use ferro_remote::{Connection, Place, Trust};
 use crate::format;
 use crate::work::RunningJob;
 
-pub const NOT_ON_SERVER: &str = "Deleting on a server is not possible yet. Nothing was changed.";
-pub const NO_MOVE_ON_SERVER: &str = "Moving is not possible with a server yet. Copy instead.";
+pub const NO_TRASH_ON_SERVER: &str = "A server has no trash.";
 pub const ONLY_CD_ON_SERVER: &str =
     "On a server only cd works. Commands can run only on this computer.";
 pub const VIEW_OR_EDIT: &str =

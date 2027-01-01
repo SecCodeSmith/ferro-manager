@@ -48,6 +48,12 @@ pub(crate) trait TargetStorage: Storage {
 
     fn remove_file(&self, path: &Path) -> Result<(), Reason>;
 
+    /// Removes an empty folder.
+    fn remove_folder(&self, path: &Path) -> Result<(), Reason>;
+
+    /// Makes sure that new names in a folder survive a power failure, if the place can do that.
+    fn flush_folder(&self, path: &Path) -> Result<(), Reason>;
+
     /// Sets permissions and time. The content is what counts, so an error is not reported.
     fn apply_info(&self, path: &Path, info: &Info);
 }

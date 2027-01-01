@@ -340,7 +340,7 @@ impl App {
         if !self.jobs.iter().any(|running| running.job.ends().use_connection(connection)) {
             return self.close_connection(connection);
         }
-        let title = format!("A copy with {} is still running", connection.profile().name);
+        let title = format!("A job with {} is still running", connection.profile().name);
         let text = "If you disconnect now, it stops. An unfinished file can stay on the server.";
         let connection = Arc::clone(connection);
         let dialog = Dialog::new(&title, text).close("Stay connected", Look::Main);

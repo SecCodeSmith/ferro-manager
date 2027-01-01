@@ -89,6 +89,14 @@ impl TargetStorage for LocalStorage {
         std::fs::remove_file(path).map_err(reason_from_io)
     }
 
+    fn remove_folder(&self, path: &Path) -> Result<(), Reason> {
+        std::fs::remove_dir(path).map_err(reason_from_io)
+    }
+
+    fn flush_folder(&self, path: &Path) -> Result<(), Reason> {
+        File::open(path).and_then(|folder| folder.sync_all()).map_err(reason_from_io)
+    }
+
     fn apply_info(&self, path: &Path, (info, mode): &Info) {
         let _ = OpenOptions::new().write(true).open(path).and_then(|file| {
             file.set_modified(info.modified)?;

@@ -545,7 +545,7 @@ impl App {
         if !self.jobs.use_connection(connection) {
             return self.close_connection(connection);
         }
-        let title = format!("A copy with {} is still running", connection.profile().name);
+        let title = format!("A job with {} is still running", connection.profile().name);
         let text = "If you disconnect now, it stops. An unfinished file can stay on the server.";
         let mut sheet = Sheet::new(&title, text);
         sheet.button(&self.sheets, "Stay connected", Look::Main, || {});

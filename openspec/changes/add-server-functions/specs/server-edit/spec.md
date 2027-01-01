@@ -45,3 +45,11 @@ Ferro MUST NOT replace a version that it has not read without asking. It MUST ke
 #### Scenario: The copy is cleaned up
 - **WHEN** the file is closed in Ferro and the server has every change
 - **THEN** the copy is removed from this computer
+
+### Requirement: Closing asks about open files
+
+The desktop app SHALL ask before it closes while an editor may have a file of a server open.
+
+#### Scenario: Window is closed while a file is open
+- **WHEN** the person closes the window after opening a file of a server for editing
+- **THEN** Ferro names the file and offers to save and close, to close without saving, and to stay open

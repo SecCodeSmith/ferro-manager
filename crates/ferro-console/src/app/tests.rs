@@ -610,3 +610,33 @@ fn lost_while_editing() {
     assert_eq!(test.app.note(), Some("Saved a.conf on Test."));
     assert_eq!(fs::read_to_string(server.path("home/a.conf")).unwrap(), "mine");
 }
+
+/// Scenario: Move to a server and back
+/// Scenario: Delete on a server
+/// Scenario: No trash on a server
+#[test]
+fn move_and_delete_on_server() {
+    let (mut test, server) = on_server();
+    test.on("a.conf");
+    test.keys(&[KeyCode::F(6)]);
+    assert!(test.app.note().unwrap().starts_with("Moved a.conf to "), "{:?}", test.app.note());
+    let moved = fs::read_to_string(test.app.panels[1].place.path.join("a.conf"));
+    assert_eq!(moved.unwrap(), "old");
+    assert!(!server.path("home/a.conf").exists());
+
+    fs::write(server.path("home/folder/inside"), "x").unwrap();
+    for key in [KeyCode::F(8), KeyCode::Delete] {
+        test.on("folder");
+        test.keys(&[key]);
+        assert_eq!(test.title(), "Delete folder permanently from Test?");
+        let screen = test.screen();
+        assert!(screen.contains("A server has no trash.") && screen.contains("Delete 2 items"));
+        // The first choice changes nothing.
+        test.keys(&[KeyCode::Enter]);
+        assert!(server.path("home/folder/inside").exists());
+    }
+    test.on("folder");
+    test.keys(&[KeyCode::F(8), KeyCode::Tab, KeyCode::Enter]);
+    assert!(!server.path("home/folder").exists());
+    assert_eq!(test.app.note(), Some("Deleted folder permanently."));
+}

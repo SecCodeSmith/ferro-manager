@@ -21,12 +21,12 @@ use std::time::Duration;
 
 use ferro_common::bindings::Bindings;
 use ferro_common::text;
-use ferro_common::work::{About, ServerCopy, find_target};
+use ferro_common::work::{About, ServerJob, find_target};
 use ferro_core::{
     Config, Engine, Error, Interrupted, Job, JobKind, Options as JobOptions, Outcome, Plan, Report,
     Request,
 };
-use ferro_remote::{Connection, Keys, Place, Settings};
+use ferro_remote::{Connection, Keys, Place, Removal, Settings};
 use gtk::prelude::*;
 use gtk::{gdk, gio, glib};
 
@@ -65,6 +65,12 @@ struct App {
     watching: Cell<bool>,
     /// The person knows that edited files are not on their server.
     leaves_files: Cell<bool>,
+    /// The window closes when every edited file is on its server.
+    closes_after_saving: Cell<bool>,
+    /// Nothing is saved while the person decides whether to save.
+    holds_saving: Cell<bool>,
+    /// A question about an edited file is open.
+    undecided: Cell<bool>,
     bindings: RefCell<Bindings>,
     /// Tells about new disks only as long as it is kept.
     disks: RefCell<Option<gio::VolumeMonitor>>,
@@ -144,6 +150,9 @@ pub fn open(app: &gtk::Application, folders: &[PathBuf]) {
         saving: Cell::new(0),
         watching: Cell::new(false),
         leaves_files: Cell::new(false),
+        closes_after_saving: Cell::new(false),
+        holds_saving: Cell::new(false),
+        undecided: Cell::new(false),
         bindings: RefCell::default(),
         disks: RefCell::default(),
     });

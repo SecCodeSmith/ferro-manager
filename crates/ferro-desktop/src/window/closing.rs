@@ -8,8 +8,8 @@ impl App {
     }
 
     pub(super) fn handle_close(self: &Rc<Self>) -> glib::Propagation {
-        if !self.closing.get() && !self.leaves_files.get() && self.has_unsaved_files() {
-            self.ask_about_unsaved_files();
+        if !self.closing.get() && !self.leaves_files.get() && self.has_open_files() {
+            self.ask_about_open_files();
             return glib::Propagation::Stop;
         }
         if !self.closing.get() && !self.is_busy() && self.options.borrow().confirm_exit {

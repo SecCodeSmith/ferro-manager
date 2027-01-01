@@ -10,11 +10,6 @@ impl App {
         if sources.is_empty() {
             return;
         }
-        let on_server =
-            [self.active_panel(), self.other_panel()].iter().any(|p| !p.place().is_local());
-        if moving && on_server {
-            return self.show_note(ask::NO_MOVE_ON_SERVER, None);
-        }
         let ask = match moving {
             true => self.options.borrow().confirm_move,
             false => self.options.borrow().confirm_copy,
@@ -37,9 +32,10 @@ impl App {
         if !from.is_local() || !to.is_local() {
             let what = format::names(sources.iter().map(PathBuf::as_path));
             let target = PathBuf::from(self.target_name());
-            let about =
-                About { kind: JobKind::Copy, what, sources: sources.clone(), target: Some(target) };
-            return match ServerCopy::start(
+            let kind = if moving { JobKind::Move } else { JobKind::Copy };
+            let about = About { kind, what, sources: sources.clone(), target: Some(target) };
+            return match ServerJob::copy_or_move(
+                moving,
                 from,
                 sources,
                 to,
@@ -49,7 +45,7 @@ impl App {
                     self.note.hide();
                     self.jobs.add_job(Box::new(copy), about);
                 }
-                Err(e) => self.show_error("Nothing was copied", &e),
+                Err(e) => self.show_error("Nothing was changed", &e),
             };
         }
         let request = if moving {
@@ -61,10 +57,10 @@ impl App {
     }
 
     pub(super) fn request_trash(self: &Rc<Self>) {
-        if !self.active_panel().place().is_local() {
-            return self.show_note(ask::NOT_ON_SERVER, None);
+        let (place, paths) = (self.active_panel().place(), self.active_panel().selected());
+        if !place.is_local() {
+            return self.request_server_delete(place, paths);
         }
-        let paths = self.active_panel().selected();
         if !paths.is_empty() {
             let what = format::names(paths.iter().map(PathBuf::as_path));
             let (title, ask) =
@@ -76,13 +72,56 @@ impl App {
     }
 
     pub(super) fn request_delete(self: &Rc<Self>) {
-        if !self.active_panel().place().is_local() {
-            return self.show_note(ask::NOT_ON_SERVER, None);
+        let (place, paths) = (self.active_panel().place(), self.active_panel().selected());
+        if !place.is_local() {
+            return self.request_server_delete(place, paths);
         }
-        let paths = self.active_panel().selected();
         if !paths.is_empty() {
             self.plan_job(Request::Delete(paths.clone()), paths);
         }
+    }
+
+    /// Lists everything on the server, and asks before it is deleted.
+    fn request_server_delete(self: &Rc<Self>, place: Place, paths: Vec<PathBuf>) {
+        if paths.is_empty() {
+            return;
+        }
+        let app = Rc::clone(self);
+        glib::spawn_future_local(async move {
+            let title =
+                format!("Looking into {}", format::names(paths.iter().map(PathBuf::as_path)));
+            let (from, sources) = (place.clone(), paths.clone());
+            match app.wait_for(&title, move || Ok(Removal::plan(&from, &sources))).await {
+                Some(Ok(Ok(removal))) => app.confirm_server_delete(place, paths, removal),
+                Some(Ok(Err(e))) => app.show_error("Nothing was deleted", &e),
+                Some(Err(e)) => app.show_error("Nothing was deleted", &e),
+                None => {}
+            }
+        });
+    }
+
+    fn confirm_server_delete(self: &Rc<Self>, place: Place, paths: Vec<PathBuf>, removal: Removal) {
+        let what = format::names(paths.iter().map(PathBuf::as_path));
+        let count = removal.item_count();
+        let title = format!("Delete {what} permanently from {}?", ask::target_name(&place));
+        let text = ask::describe_delete(paths.len(), count, None);
+        let mut sheet = Sheet::new(&title, &format!("{} {text}", ask::NO_TRASH_ON_SERVER));
+        if paths.len() > 1 {
+            let word = |path| if removal.is_folder(path) { "Folder" } else { "" };
+            let rows = paths.iter().map(|path| (format::name(path), word(path).into()));
+            sheet.add(&build_fact_list(rows));
+        }
+        sheet.button(&self.sheets, "Cancel", Look::Plain, || {});
+        let delete = weak_call(self, move |app| {
+            let (sources, what) = (paths.clone(), what.clone());
+            let about = About { kind: JobKind::Delete, what, sources, target: None };
+            app.note.hide();
+            let job = ServerJob::delete(place.clone(), removal.clone());
+            app.jobs.add_job(Box::new(job), about);
+        });
+        let word = format!("Delete {}", format::items(count));
+        sheet.button(&self.sheets, &word, Look::Danger, delete);
+        self.sheets.show(sheet);
     }
 
     pub(super) fn plan_job(self: &Rc<Self>, request: Request, sources: Vec<PathBuf>) {

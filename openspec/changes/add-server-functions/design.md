@@ -24,7 +24,7 @@ They wait until the person connects to the same server again, and are then saved
 
 ## Risks
 
-- **Editor is still open when Ferro is closed:** the copy is gone if it had no changes, so the editor cannot save there any more.
+- **Editor is still open when Ferro is closed:** Ferro asks first. After closing, the editor cannot save to the server any more.
 - **Crash while a file is open:** its copy stays in the folder and is not removed automatically, because it may have changes.
 - **Same size in the same second:** SFTP version 3 has times in whole seconds, so such a change of somebody else is not noticed.
 - **Files over 100 MB** are not opened. They can be copied.

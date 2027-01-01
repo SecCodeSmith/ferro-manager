@@ -82,3 +82,30 @@ pub fn describe_problem(copy: &WorkingCopy, error: &SaveError) -> (String, Strin
         }
     }
 }
+
+/// What can get lost if Ferro is closed while these files are open in an editor. `kept` is the
+/// folder of the versions that did not reach their server.
+pub fn describe_closing(files: &str, kept: Option<&str>) -> String {
+    let hint = "Save in the editor first. Ferro cannot see text that is not saved there.";
+    match kept {
+        None => format!("{files} may still be open in your editor. {hint}"),
+        Some(folder) => format!(
+            "{files}: the last changes are not on the server yet. {hint} If you close without \
+             saving, your version stays in {folder}."
+        ),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Scenario: Window is closed while a file is open
+    #[test]
+    fn closing() {
+        let text = describe_closing("a.conf", None);
+        assert!(text.starts_with("a.conf may still be open in your editor. Save in the editor"));
+        let text = describe_closing("a.conf", Some("~/edit"));
+        assert!(text.contains("not on the server yet") && text.ends_with("stays in ~/edit."));
+    }
+}

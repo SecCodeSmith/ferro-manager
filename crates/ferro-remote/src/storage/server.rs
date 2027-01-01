@@ -88,6 +88,21 @@ impl TargetStorage for ServerStorage {
         self.0.sftp()?.unlink(path).map_err(|e| self.0.explain_error(&e))
     }
 
+    fn remove_folder(&self, path: &Path) -> Result<(), Reason> {
+        self.0.sftp()?.rmdir(path).map_err(|e| match self.0.explain_error(&e) {
+            // Most servers say only "failure".
+            Reason::System(_) if self.list_folder(path).is_ok_and(|items| !items.is_empty()) => {
+                Reason::NotEmpty
+            }
+            reason => reason,
+        })
+    }
+
+    fn flush_folder(&self, _: &Path) -> Result<(), Reason> {
+        // SFTP has no request for it.
+        Ok(())
+    }
+
     fn apply_info(&self, path: &Path, (info, mode): &Info) {
         if let Ok(sftp) = self.0.sftp() {
             let _ = sftp.setstat(path, make_attributes(Some(*mode), Some(info.modified)));

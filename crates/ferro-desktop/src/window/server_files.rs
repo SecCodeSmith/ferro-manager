@@ -69,6 +69,9 @@ impl App {
     }
 
     fn save_ready_files(self: &Rc<Self>) {
+        if self.holds_saving.get() {
+            return;
+        }
         let ready: Vec<_> = self.edited.borrow_mut().extract_if(.., Edited::is_ready).collect();
         for edited in ready {
             self.save_on_server(edited.copy, Saving::IfUnchanged);
@@ -115,6 +118,7 @@ impl App {
     fn ask_how_to_save(self: &Rc<Self>, copy: WorkingCopy, error: &SaveError) {
         let (title, text) = server::describe_problem(&copy, error);
         let mut sheet = Sheet::new(&title, &text);
+        self.closes_after_saving.set(false);
         if copy.server().is_lost() {
             self.leave_version(copy);
             sheet.button(&self.sheets, "Close", Look::Main, || {});
@@ -122,9 +126,11 @@ impl App {
         }
         // Only one button is pressed, and it takes the copy.
         let copy = Rc::new(Cell::new(Some(copy)));
+        self.undecided.set(true);
         let with_copy = |call: fn(&Rc<Self>, WorkingCopy)| {
             let copy = Rc::clone(&copy);
             weak_call(self, move |app| {
+                app.undecided.set(false);
                 if let Some(copy) = copy.take() {
                     call(app, copy);
                 }
@@ -156,38 +162,78 @@ impl App {
 
     // ----- Closing -----
 
-    pub(super) fn has_unsaved_files(&self) -> bool {
+    fn has_unsaved_files(&self) -> bool {
         self.saving.get() > 0 || self.edited.borrow().iter().any(|e| e.copy.has_changes())
     }
 
-    pub(super) fn ask_about_unsaved_files(self: &Rc<Self>) {
+    /// An editor can have a file of a server open, or a question about one waits.
+    pub(super) fn has_open_files(&self) -> bool {
+        self.saving.get() > 0 || self.undecided.get() || !self.edited.borrow().is_empty()
+    }
+
+    /// Ferro sees only what the editor has saved, so the person has to look there as well.
+    pub(super) fn ask_about_open_files(self: &Rc<Self>) {
         // One question is enough, even if the window is closed again.
         if self.sheets.is_open() {
             return;
         }
+        let mut names: Vec<_> =
+            self.edited.borrow().iter().map(|e| server::file_name(&e.copy)).collect();
+        names.sort();
+        names.dedup();
+        let files = if names.is_empty() { "A file".into() } else { names.join(", ") };
         let folder = format::folder(&self.engine.state_dir().join("edit"));
-        let text = format!(
-            "An edited file is not on its server yet. If you close Ferro now, your version stays \
-             in {folder}."
-        );
-        let mut sheet = Sheet::new("Changes are not saved on the server", &text);
-        sheet.button(&self.sheets, "Keep open", Look::Main, || {});
-        let close = weak_call(self, |app| {
-            app.leaves_files.set(true);
-            // A running job has its own question.
-            app.closing.set(!app.is_busy());
-            let weak = Rc::downgrade(app);
-            // A file that is on its way arrives first.
-            glib::timeout_add_local(Duration::from_millis(50), move || match weak.upgrade() {
-                Some(app) if app.saving.get() > 0 => glib::ControlFlow::Continue,
-                Some(app) => {
-                    app.window.close();
-                    glib::ControlFlow::Break
-                }
-                None => glib::ControlFlow::Break,
-            });
-        });
-        sheet.button(&self.sheets, "Close Ferro", Look::Plain, close);
+        let kept = self.has_unsaved_files().then_some(folder.as_str());
+        let text = server::describe_closing(&files, kept);
+        let mut sheet = Sheet::new("Save before Ferro closes?", &text);
+        self.holds_saving.set(true);
+        let stay = weak_call(self, |app| app.holds_saving.set(false));
+        sheet.button(&self.sheets, "Keep open", Look::Plain, stay);
+        let close = weak_call(self, Self::leave_files);
+        sheet.button(&self.sheets, "Close without saving", Look::Plain, close);
+        let save = weak_call(self, Self::save_and_close);
+        sheet.button(&self.sheets, "Save and close", Look::Main, save);
         self.sheets.show(sheet);
+    }
+
+    fn save_and_close(self: &Rc<Self>) {
+        for edited in self.edited.borrow_mut().iter_mut() {
+            edited.left = None;
+        }
+        self.holds_saving.set(false);
+        self.closes_after_saving.set(true);
+        self.show_note("Saving your files before Ferro closes…", None);
+        let weak = Rc::downgrade(self);
+        glib::timeout_add_local(Duration::from_millis(100), move || match weak.upgrade() {
+            // A problem has its own question, and Ferro stays open.
+            Some(app) if !app.closes_after_saving.get() => glib::ControlFlow::Break,
+            Some(app) if app.has_unsaved_files() => glib::ControlFlow::Continue,
+            Some(app) => {
+                app.closes_after_saving.set(false);
+                app.leave_files();
+                glib::ControlFlow::Break
+            }
+            None => glib::ControlFlow::Break,
+        });
+    }
+
+    /// Closes the window, and leaves copies with changes where they are.
+    fn leave_files(self: &Rc<Self>) {
+        self.leaves_files.set(true);
+        // A running job has its own question.
+        self.closing.set(!self.is_busy());
+        let weak = Rc::downgrade(self);
+        // A file that is on its way arrives first.
+        glib::timeout_add_local(Duration::from_millis(50), move || match weak.upgrade() {
+            Some(app) if app.saving.get() > 0 => glib::ControlFlow::Continue,
+            Some(app) => {
+                app.window.close();
+                // A question about a running job can keep the window open.
+                app.leaves_files.set(false);
+                app.holds_saving.set(false);
+                glib::ControlFlow::Break
+            }
+            None => glib::ControlFlow::Break,
+        });
     }
 }

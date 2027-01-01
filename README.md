@@ -6,7 +6,7 @@ A light two-panel file manager for Linux, written in Rust. It has a desktop app 
 
 ![Ferro with two folders side by side](docs/ferro.png)
 
-**Status:** first version, for testing with copies of your files. On servers you can look around, copy, rename, create folders, view and edit, but not move, delete or undo.
+**Status:** first version, for testing with copies of your files. On servers nothing can be undone, and there is no trash.
 
 ## Screenshots
 
@@ -88,7 +88,7 @@ swap = []
 
 Press F9, L, H and type an address like `anna@example.org` to open a server in the left panel (F9, R, H for the right one). Saved servers are in the same menus and have a number. Ferro uses SFTP, your keys in `~/.ssh` and the same `known_hosts` file as OpenSSH. Passwords and passphrases are never saved.
 
-Rename, new folder, view and edit work on a server as well. For F4 your editor gets a copy, and every time you save, Ferro saves the file on the server. If somebody else changed it meanwhile, Ferro asks first. Changes that could not be saved stay in `~/.local/state/ferro/edit`. Close your editor before Ferro. Nothing on a server can be undone with Ctrl+Z.
+Copy, move, delete, rename, new folder, view and edit work on a server as well. Deleting there is permanent, because a server has no trash. For F4 your editor gets a copy, and every time you save, Ferro saves the file on the server. If somebody else changed it meanwhile, Ferro asks first. Changes that could not be saved stay in `~/.local/state/ferro/edit`. If you close the window while a file may still be open in your editor, Ferro asks whether to save. Nothing on a server can be undone with Ctrl+Z.
 
 To log in with a key, open the server once with your password. Then press F9, C, K, create a key and choose **Allow on server**.
 
@@ -117,7 +117,7 @@ The code has five parts. Each knows only the ones above it:
 
 Work goes through OpenSpec: propose, approve, build, archive. No feature code is written before its change is accepted.
 
-The changes in work are [`add-file-operations`](openspec/changes/add-file-operations/proposal.md), [`add-desktop-app`](openspec/changes/add-desktop-app/proposal.md), [`add-remote-connections`](openspec/changes/add-remote-connections/proposal.md), [`add-settings`](openspec/changes/add-settings/proposal.md), [`add-menu-row`](openspec/changes/add-menu-row/proposal.md), [`add-command-line`](openspec/changes/add-command-line/proposal.md), [`add-console-app`](openspec/changes/add-console-app/proposal.md), [`add-everyday-functions`](openspec/changes/add-everyday-functions/proposal.md) and [`add-server-functions`](openspec/changes/add-server-functions/proposal.md).
+The changes in work are [`add-file-operations`](openspec/changes/add-file-operations/proposal.md), [`add-desktop-app`](openspec/changes/add-desktop-app/proposal.md), [`add-remote-connections`](openspec/changes/add-remote-connections/proposal.md), [`add-settings`](openspec/changes/add-settings/proposal.md), [`add-menu-row`](openspec/changes/add-menu-row/proposal.md), [`add-command-line`](openspec/changes/add-command-line/proposal.md), [`add-console-app`](openspec/changes/add-console-app/proposal.md), [`add-everyday-functions`](openspec/changes/add-everyday-functions/proposal.md), [`add-server-functions`](openspec/changes/add-server-functions/proposal.md) and [`add-server-move-delete`](openspec/changes/add-server-move-delete/proposal.md).
 
 ## GitHub Actions
 
