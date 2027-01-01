@@ -543,7 +543,7 @@ fn run_editor(test: &mut Test) {
 /// An editor that replaces this text, or the whole file on Windows.
 fn replacing(old: &str, new: &str) -> String {
     match cfg!(windows) {
-        true => format!("cmd /c exit 0 | set /p x={new}>"),
+        true => format!("echo x| set /p x={new}>"),
         false => format!("sed -i s/{old}/{new}/"),
     }
 }
