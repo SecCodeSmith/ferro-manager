@@ -2,17 +2,39 @@
 
 A light two-panel file manager for Linux, written in Rust. It has a desktop app (GTK 4) and a console app for the terminal. Both use a library that is built and tested not to lose files, even if it is killed in the middle of a job.
 
+[![CI](https://github.com/SecCodeSmith/ferro-manager/actions/workflows/ci.yml/badge.svg)](https://github.com/SecCodeSmith/ferro-manager/actions/workflows/ci.yml) [![Licence: MIT](https://img.shields.io/badge/licence-MIT-0f766e)](LICENSE)
+
 ![Ferro with two folders side by side](docs/ferro.png)
-
-![Dark colours](docs/dark.png)
-
-![Ferro in a terminal](docs/console.png)
-
-![A server in the right panel](docs/server.png)
 
 **Status:** first version, for testing with copies of your files. Creating folders and renaming are not there yet. On servers you can look around and copy, but not move or delete.
 
+## Screenshots
+
+<table>
+<tr>
+<td width="50%"><a href="docs/menu.png"><img src="docs/menu.png" alt="The open Actions menu"></a><br><b>Menus.</b> F9 and one letter for each step, no mouse needed</td>
+<td width="50%"><a href="docs/conflict.png"><img src="docs/conflict.png" alt="A question about two files with the same name"></a><br><b>Nothing is overwritten without a question</b></td>
+</tr>
+<tr>
+<td width="50%"><a href="docs/server.png"><img src="docs/server.png" alt="A server in the right panel"></a><br><b>Servers.</b> Open them over SSH in either panel</td>
+<td width="50%"><a href="docs/keys.png"><img src="docs/keys.png" alt="The window for changing keys"></a><br><b>Your own keys</b> for every command</td>
+</tr>
+<tr>
+<td width="50%"><a href="docs/dark.png"><img src="docs/dark.png" alt="The desktop app in dark colours"></a><br><b>Dark colours</b></td>
+<td width="50%"><a href="docs/console-menu.png"><img src="docs/console-menu.png" alt="The open Actions menu in the console app"></a><br><b>The same menus in the terminal</b></td>
+</tr>
+</table>
+
+The console app:
+
+![Ferro in a terminal](docs/console.png)
+
 ## Run
+
+```bash
+git clone https://github.com/SecCodeSmith/ferro-manager.git
+cd ferro-manager
+```
 
 Both apps need OpenSSL (`libssl-dev` on Debian and Ubuntu). The desktop app also needs GTK 4.12 or newer (`libgtk-4-dev`).
 
@@ -24,7 +46,7 @@ cargo run --release -p ferro-desktop
 cargo run --release -p ferro-console
 ```
 
-Release builds are made to be small: about 2.9 MB for each app. The settings for that are in `Cargo.toml` and `.cargo/config.toml`.
+Release builds are made to be small: about 3 MB for each app. The settings for that are in `Cargo.toml` and `.cargo/config.toml`.
 
 Both apps start with the same keys:
 
