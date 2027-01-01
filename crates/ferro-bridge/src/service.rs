@@ -5,6 +5,7 @@ use std::net::{Ipv4Addr, Shutdown, SocketAddr, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::thread::JoinHandle;
 
 use ferro_remote::Connection;
 
@@ -43,6 +44,7 @@ pub struct Service {
     views: Mutex<Vec<View>>,
     connections: AtomicUsize,
     is_closed: AtomicBool,
+    listening: Mutex<Option<JoinHandle<()>>>,
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -70,18 +72,18 @@ impl Service {
             views: Mutex::default(),
             connections: AtomicUsize::new(0),
             is_closed: AtomicBool::new(false),
+            listening: Mutex::default(),
         });
-        let listening = Arc::clone(&service);
-        std::thread::Builder::new()
-            .name("bridge".into())
-            .spawn(move || listening.listen(&listener))?;
+        let used = Arc::clone(&service);
+        let thread = std::thread::Builder::new().name("bridge".into());
+        *lock(&service.listening) = Some(thread.spawn(move || used.listen(listener))?);
         Ok(service)
     }
 
-    fn listen(self: &Arc<Self>, listener: &TcpListener) {
+    fn listen(self: &Arc<Self>, listener: TcpListener) {
         loop {
             let accepted = listener.accept();
-            if self.is_closed.load(Ordering::Relaxed) {
+            if self.is_closed.load(Ordering::SeqCst) {
                 return;
             }
             let (stream, peer) = match accepted {
@@ -118,13 +120,18 @@ impl Service {
         let _ = stream.shutdown(Shutdown::Both);
     }
 
-    /// Stops listening. Drives and programs get no more answers.
+    /// Stops listening. Afterwards the port is closed, and nobody gets an answer any more.
     pub fn close(&self) {
-        self.is_closed.store(true, Ordering::Relaxed);
+        self.is_closed.store(true, Ordering::SeqCst);
         lock(&self.shares).clear();
         lock(&self.views).clear();
         // This wakes the thread that listens.
-        let _ = TcpStream::connect((Ipv4Addr::LOCALHOST, self.port));
+        let is_awake = TcpStream::connect((Ipv4Addr::LOCALHOST, self.port)).is_ok();
+        if let Some(thread) = lock(&self.listening).take()
+            && is_awake
+        {
+            let _ = thread.join();
+        }
     }
 
     /// Web pages can send requests too. They know neither the names nor can they hide themselves.
