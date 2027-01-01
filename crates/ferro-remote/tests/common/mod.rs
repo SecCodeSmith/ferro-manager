@@ -1,20 +1,28 @@
 //! A real OpenSSH server for one test.
-#![allow(dead_code, missing_docs, clippy::unwrap_used)]
+#![allow(dead_code, unused_imports, missing_docs, clippy::unwrap_used)]
+
+#[cfg(unix)]
+#[path = "unix.rs"]
+mod system;
+#[cfg(windows)]
+#[path = "windows.rs"]
+mod system;
 
 use std::fs;
 use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
 use std::sync::Arc;
 use std::time::Duration;
 
 use ferro_remote::{Connection, Key, Keys, Login, Profile, connect};
 use tempfile::TempDir;
 
+pub use system::*;
+
 pub struct Server {
     pub dir: TempDir,
     pub port: u16,
-    child: Child,
+    child: Sshd,
 }
 
 impl Drop for Server {
@@ -23,15 +31,10 @@ impl Drop for Server {
     }
 }
 
-fn user() -> String {
-    let output = Command::new("id").arg("-un").output().unwrap();
-    String::from_utf8(output.stdout).unwrap().trim().to_string()
-}
-
 impl Server {
     /// Starts a server. Its only accepted key is `ssh/id_test`, and `home` is its home folder.
     pub fn start() -> Self {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = make_root();
         let root = dir.path();
         for name in ["home", "local"] {
             fs::create_dir(root.join(name)).unwrap();
@@ -41,11 +44,9 @@ impl Server {
         run("ssh-keygen", &["-q", "-t", "ecdsa", "-N", "", "-f", &text(&root.join("hosts/ecdsa"))]);
         let key = Keys::new(root.join("ssh")).create("id_test", "test", "").unwrap();
         fs::write(root.join("allowed"), format!("{}\n", key.public)).unwrap();
-        if user() == "root" {
-            fs::create_dir_all("/run/sshd").unwrap();
-        }
         let port = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
-        let at = root.display();
+        let at = there(root);
+        let at = at.display();
         let config = format!(
             "ListenAddress 127.0.0.1\nPort {port}\nHostKey {at}/hosts/ecdsa\n\
              HostKey {at}/hosts/ed25519\nAuthorizedKeysFile {at}/allowed\nStrictModes no\n\
@@ -57,16 +58,8 @@ impl Server {
         Self { dir, port, child }
     }
 
-    #[allow(clippy::zombie_processes)] // `stop` waits for it.
-    fn spawn(root: &Path, port: u16) -> Child {
-        let log = fs::File::create(root.join("log")).unwrap();
-        let child = Command::new("/usr/sbin/sshd")
-            .args(["-D", "-e", "-f"])
-            .arg(root.join("config"))
-            .stdin(Stdio::null())
-            .stderr(log)
-            .spawn()
-            .expect("these tests need the package openssh-server");
+    fn spawn(root: &Path, port: u16) -> Sshd {
+        let child = Sshd::start(root);
         for _ in 0..200 {
             if TcpStream::connect(("127.0.0.1", port)).is_ok() {
                 return child;
@@ -78,20 +71,16 @@ impl Server {
 
     /// Stops the server and every session.
     pub fn stop(&mut self) {
-        let children = Command::new("pgrep").args(["-P", &self.child.id().to_string()]).output();
-        let _ = self.child.kill();
-        let _ = self.child.wait();
-        for id in String::from_utf8_lossy(&children.unwrap().stdout).split_whitespace() {
-            let below = Command::new("pgrep").args(["-P", id]).output().unwrap();
-            let below = String::from_utf8_lossy(&below.stdout).into_owned();
-            for id in below.split_whitespace().chain([id]) {
-                let _ = Command::new("kill").args(["-9", id]).status();
-            }
-        }
+        self.child.stop();
     }
 
     pub fn path(&self, name: &str) -> PathBuf {
         self.dir.path().join(name)
+    }
+
+    /// The same path as the server knows it.
+    pub fn there(&self, name: &str) -> PathBuf {
+        there(&self.path(name))
     }
 
     pub fn ssh(&self) -> PathBuf {
@@ -125,13 +114,7 @@ impl Server {
     }
 }
 
+/// A path for a program that `run` starts.
 pub fn text(path: &Path) -> String {
-    path.to_str().unwrap().to_string()
-}
-
-pub fn run(program: &str, args: &[&str]) -> String {
-    let output = Command::new(program).args(args).output().unwrap();
-    let error = String::from_utf8_lossy(&output.stderr);
-    assert!(output.status.success(), "{program} {args:?}: {error}");
-    String::from_utf8_lossy(&output.stdout).into_owned()
+    there(path).to_str().unwrap().to_string()
 }

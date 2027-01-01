@@ -3,15 +3,14 @@
 
 mod common;
 
-use std::ffi::OsStr;
-use std::fs::{self, Permissions};
-use std::os::unix::ffi::OsStrExt;
-use std::os::unix::fs::{MetadataExt, PermissionsExt, chown, symlink};
+use std::fs;
 use std::path::Path;
-use std::process::Command;
 use std::sync::Arc;
 
-use common::{Server, run, text};
+use common::{
+    HAS_LINKS, Server, has_linux_server, local_mode, number, run, server_mode, set_mode, succeeds,
+    symlink, text, there, user,
+};
 use ferro_core::{Error, Reason};
 use ferro_remote::{Connection, SaveError, WorkingCopy};
 
@@ -26,10 +25,10 @@ fn names(folder: &Path) -> Vec<String> {
 fn edit() -> (Server, Arc<Connection>, WorkingCopy) {
     let server = Server::start();
     fs::write(server.path("home/a.conf"), "old").unwrap();
-    fs::set_permissions(server.path("home/a.conf"), Permissions::from_mode(0o640)).unwrap();
+    set_mode(&server.path("home/a.conf"), 0o640);
     let connection = server.open();
-    let copy =
-        WorkingCopy::fetch(&connection, &server.path("home/a.conf"), &server.path("edit")).unwrap();
+    let copy = WorkingCopy::fetch(&connection, &server.there("home/a.conf"), &server.path("edit"))
+        .unwrap();
     (server, connection, copy)
 }
 
@@ -47,29 +46,37 @@ fn rename() {
         fs::write(home.join(name), name).unwrap();
     }
     fs::create_dir(home.join("folder")).unwrap();
-    symlink("nowhere", home.join("link")).unwrap();
+    if HAS_LINKS {
+        symlink("nowhere", home.join("link")).unwrap();
+    }
     let connection = server.open();
-    let strange = OsStr::from_bytes(b"n\xff w");
-    assert_eq!(connection.rename_item(&home.join("a"), strange), Ok(home.join(strange)));
+    let at = server.there("home");
+    #[cfg(unix)]
+    let strange: &std::ffi::OsStr = std::os::unix::ffi::OsStrExt::from_bytes(b"n\xff w");
+    #[cfg(windows)]
+    let strange: &std::ffi::OsStr = "new 'w'".as_ref();
+    assert_eq!(connection.rename_item(&at.join("a"), strange), Ok(at.join(strange)));
     assert_eq!(fs::read(home.join(strange)).unwrap(), b"a");
-    for (item, name) in [("folder", "other"), ("link", "link 2")] {
-        connection.rename_item(&home.join(item), name.as_ref()).unwrap();
+    let pairs = [("folder", "other"), ("link", "link 2")];
+    for (item, name) in pairs.into_iter().filter(|(item, _)| *item != "link" || HAS_LINKS) {
+        connection.rename_item(&at.join(item), name.as_ref()).unwrap();
     }
     // A link that leads nowhere uses its name as well.
     for item in ["b", "other"] {
-        for name in ["b", "other", "link 2"].into_iter().filter(|name| *name != item) {
-            let result = connection.rename_item(&home.join(item), name.as_ref());
+        let used = ["b", "other", "link 2"].into_iter().filter(|name| *name != item);
+        for name in used.filter(|name| *name != "link 2" || HAS_LINKS) {
+            let result = connection.rename_item(&at.join(item), name.as_ref());
             assert_eq!(result, Err(Error::NameInUse(name.into())), "{item}");
         }
     }
     assert_eq!(fs::read(home.join("b")).unwrap(), b"b");
     for bad in ["", ".", "..", "x/y", "../x"] {
-        let result = connection.rename_item(&home.join("b"), bad.as_ref());
+        let result = connection.rename_item(&at.join("b"), bad.as_ref());
         assert_eq!(result, Err(Error::BadName(bad.into())));
     }
-    let gone = connection.rename_item(&home.join("gone"), "x".as_ref());
+    let gone = connection.rename_item(&at.join("gone"), "x".as_ref());
     assert!(matches!(gone, Err(Error::Path { reason: Reason::NotFound, .. })), "{gone:?}");
-    assert_eq!(names(&home).len(), 4);
+    assert_eq!(names(&home).len(), if HAS_LINKS { 4 } else { 3 });
 }
 
 /// Scenario: New folder on a server
@@ -78,11 +85,14 @@ fn new_folder() {
     let server = Server::start();
     let home = server.path("home");
     let connection = server.open();
-    assert_eq!(connection.create_folder(&home, "My work".as_ref()), Ok(home.join("My work")));
+    assert_eq!(
+        connection.create_folder(&there(&home), "My work".as_ref()),
+        Ok(there(&home.join("My work")))
+    );
     assert!(home.join("My work").is_dir());
-    let again = connection.create_folder(&home, "My work".as_ref());
+    let again = connection.create_folder(&there(&home), "My work".as_ref());
     assert_eq!(again, Err(Error::NameInUse("My work".into())));
-    let bad = connection.create_folder(&home, "../x".as_ref());
+    let bad = connection.create_folder(&there(&home), "../x".as_ref());
     assert_eq!(bad, Err(Error::BadName("../x".into())));
 }
 
@@ -93,14 +103,19 @@ fn view() {
     let server = Server::start();
     let home = server.path("home");
     fs::write(home.join("a"), "x".repeat(700_000)).unwrap();
-    run("mkfifo", &[&text(&home.join("pipe"))]);
+    if has_linux_server() {
+        run("mkfifo", &[&text(&home.join("pipe"))]);
+    }
     let connection = server.open();
-    assert_eq!(connection.read_beginning(&home.join("a"), 10).unwrap(), b"xxxxxxxxxx");
-    assert_eq!(connection.read_beginning(&home.join("a"), 1 << 20).unwrap().len(), 700_000);
-    for (item, word) in [("", "folder"), ("pipe", "special"), ("gone", "not exist")] {
-        let error = connection.read_beginning(&home.join(item), 10).unwrap_err();
+    let at = there(&home);
+    assert_eq!(connection.read_beginning(&at.join("a"), 10).unwrap(), b"xxxxxxxxxx");
+    assert_eq!(connection.read_beginning(&at.join("a"), 1 << 20).unwrap().len(), 700_000);
+    let items = [("", "folder"), ("pipe", "special"), ("gone", "not exist")];
+    for (item, word) in items.into_iter().filter(|(item, _)| *item != "pipe" || has_linux_server())
+    {
+        let error = connection.read_beginning(&at.join(item), 10).unwrap_err();
         assert!(error.to_string().contains(word), "{error}");
-        let error = WorkingCopy::fetch(&connection, &home.join(item), &server.path("edit"));
+        let error = WorkingCopy::fetch(&connection, &at.join(item), &server.path("edit"));
         assert!(error.unwrap_err().to_string().contains(word));
     }
 }
@@ -112,8 +127,8 @@ fn save() {
     let (server, connection, mut copy) = edit();
     let folder = copy.local_path().parent().unwrap().to_path_buf();
     assert_eq!(copy.local_path().file_name(), Some("a.conf".as_ref()));
-    assert_eq!(folder.metadata().unwrap().mode() & 0o777, 0o700);
-    assert_eq!(copy.local_path().metadata().unwrap().mode() & 0o777, 0o600);
+    assert_eq!(local_mode(&folder, 0o700), 0o700);
+    assert_eq!(local_mode(copy.local_path(), 0o600), 0o600);
     assert!(!copy.has_changes());
     for content in ["new", "newer", ""] {
         fs::write(copy.local_path(), content).unwrap();
@@ -128,14 +143,17 @@ fn save() {
     assert!(copy.has_changes());
     copy.save(false).unwrap();
     assert_eq!(read(&server, "home/a.conf"), "renamed");
-    assert_eq!(server.path("home/a.conf").metadata().unwrap().mode() & 0o777, 0o640);
+    assert_eq!(server_mode(&server.path("home/a.conf"), 0o640), 0o640);
     assert_eq!(names(&server.path("home")), ["a.conf"]);
     drop(copy);
     assert!(!folder.exists());
 
+    if !HAS_LINKS {
+        return eprintln!("left out: there are no links");
+    }
     symlink("a.conf", server.path("home/link")).unwrap();
     let edit = server.path("edit");
-    let mut copy = WorkingCopy::fetch(&connection, &server.path("home/link"), &edit).unwrap();
+    let mut copy = WorkingCopy::fetch(&connection, &server.there("home/link"), &edit).unwrap();
     assert_eq!(copy.local_path().file_name(), Some("link".as_ref()));
     fs::write(copy.local_path(), "through the link").unwrap();
     copy.save(false).unwrap();
@@ -178,34 +196,36 @@ fn changed_on_server() {
 fn protected() {
     let (server, _, mut copy) = edit();
     let (home, file) = (server.path("home"), server.path("home/a.conf"));
-    let is_root = file.metadata().unwrap().uid() == 0;
+    let is_root = user() == "root";
     if is_root {
-        chown(&file, Some(4321), Some(1234)).unwrap();
+        run("chown", &["4321:1234", &text(&file)]);
         fs::write(copy.local_path(), "same owner").unwrap();
         copy.save(false).unwrap();
-        let meta = file.metadata().unwrap();
-        assert_eq!((meta.uid(), meta.gid(), meta.mode() & 0o777), (4321, 1234, 0o640));
+        assert_eq!(run("stat", &["-c", "%u %g %a", &text(&file)]).trim(), "4321 1234 640");
         assert_eq!(read(&server, "home/a.conf"), "same owner");
     }
     // Permissions do not stop root, but this mark does.
     let protect = |on: bool| {
+        if !has_linux_server() {
+            return false;
+        }
         if is_root {
             let mark = if on { "+i" } else { "-i" };
-            return Command::new("chattr").arg(mark).arg(&home).status().unwrap().success();
+            return succeeds("chattr", &[mark, &text(&home)]);
         }
-        fs::set_permissions(&home, Permissions::from_mode(if on { 0o555 } else { 0o755 })).unwrap();
+        set_mode(&home, if on { 0o555 } else { 0o755 });
         true
     };
     if !protect(true) {
         return eprintln!("left out: this file system cannot protect a folder from root");
     }
-    let number = file.metadata().unwrap().ino();
+    let before = number(&file);
     fs::write(copy.local_path(), "written into").unwrap();
     let result = copy.save(false);
     protect(false);
     assert_eq!(result, Ok(()));
     assert_eq!((read(&server, "home/a.conf"), names(&home).len()), ("written into".into(), 1));
-    assert_eq!(file.metadata().unwrap().ino(), number);
+    assert_eq!(number(&file), before);
 }
 
 /// Scenario: Connection is lost while editing

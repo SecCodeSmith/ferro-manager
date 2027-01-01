@@ -7,9 +7,7 @@
 mod common;
 
 use std::collections::BTreeMap;
-use std::ffi::OsString;
 use std::fs;
-use std::os::unix::process::ExitStatusExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::Mutex;
@@ -19,7 +17,7 @@ use std::time::Duration;
 use common::*;
 use ferro_core::{Answer, Config, Engine, JobKind, Options, Probe, Request};
 
-const JOBS: [&str; 12] = [
+const JOBS: &[&str] = &[
     "copy",
     "move",
     "overwrite",
@@ -29,6 +27,8 @@ const JOBS: [&str; 12] = [
     "undo-move",
     "undo-trash",
     "rename",
+    #[cfg(windows)]
+    "rename-case",
     "undo-rename",
     "new-folder",
     "undo-new-folder",
@@ -55,10 +55,10 @@ struct Case {
 impl Case {
     fn new(job: &'static str, two_disks: bool, seed: u64) -> Self {
         let dir = temp_dir();
-        let root = dir.path().canonicalize().expect("root");
-        let other = two_disks.then(|| tempfile::tempdir_in("/dev/shm").expect("other disk"));
+        let root = real_path(dir.path());
+        let other = if two_disks { other_disk() } else { None };
         let to = match &other {
-            Some(other) => other.path().canonicalize().expect("to"),
+            Some(other) => real_path(other.path()),
             None => root.join("to"),
         };
         fs::create_dir_all(&to).expect("to");
@@ -111,7 +111,7 @@ impl Case {
             for path in paths {
                 let inside = path.strip_prefix(&self.root).unwrap_or(&path);
                 let journal = inside.starts_with("state");
-                let info = path.extension() == Some(&OsString::from("trashinfo"));
+                let info = is_info(&path);
                 if journal || info || !path.is_file() {
                     continue;
                 }
@@ -149,7 +149,9 @@ impl Case {
             let undo = job.kind == JobKind::Undo;
             let job = engine.resume(job.id, options).expect("resume");
             let report = drive(&job, |q| panic!("{q:?}"));
-            assert_eq!(report.failed(), 0, "{} {report:#?}", self.job);
+            // Wine cannot change the case of a name.
+            let may_fail = is_wine() && self.job == "rename-case";
+            assert!(report.failed() == 0 || may_fail, "{} {report:#?}", self.job);
             self.check("after continuing");
             // A random kill can hit the first job, before the undo started.
             if undo == self.job.starts_with("undo") {
@@ -179,6 +181,9 @@ impl Case {
         let from = self.root.join("from");
         if self.job == "rename" {
             assert!(from.join("new name/small").exists() && !from.join("tree").exists());
+        }
+        if self.job == "rename-case" && !is_wine() {
+            assert!(walk(&from).contains(&from.join("TREE")));
         }
         if self.job.ends_with("new-folder") {
             assert_eq!(from.join("new folder").exists(), !self.job.starts_with("undo"));
@@ -221,9 +226,7 @@ fn child_process() {
     config.probe = Probe::new(move |_, _| {
         if is_armed.load(Ordering::SeqCst) == 1 && hits.fetch_add(1, Ordering::SeqCst) + 1 == number
         {
-            let own = rustix::process::getpid();
-            let _ = rustix::process::kill_process(own, rustix::process::Signal::KILL);
-            std::thread::sleep(Duration::from_secs(10));
+            kill_self();
         }
         None
     });
@@ -241,6 +244,7 @@ fn child_process() {
     let request = match kind {
         "copy" | "overwrite" => Request::Copy { sources, target: to },
         "move" | "move-overwrite" => Request::Move { sources, target: to },
+        "rename-case" => Request::Rename { source: sources[0].clone(), name: "TREE".into() },
         "rename" => Request::Rename { source: sources[0].clone(), name: "new name".into() },
         "new-folder" => Request::NewFolder { parent: root.join("from"), name: "new folder".into() },
         _ => Request::Trash(sources),
@@ -256,11 +260,8 @@ fn child_process() {
     }
 }
 
-fn is_killed(status: std::process::ExitStatus) -> bool {
-    status.signal() == Some(9)
-}
-
 /// Scenario: Killed at any point
+/// Scenario: Killed in the middle on Windows
 /// Scenario: Process is killed
 /// Scenario: Leftover temporary file
 /// Scenario: Continue the job

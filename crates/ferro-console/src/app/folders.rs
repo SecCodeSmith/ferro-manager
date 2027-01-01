@@ -10,7 +10,7 @@ impl App {
         let panel = self.active_panel();
         let Some(entry) = panel.entry(panel.cursor) else {
             return if panel.rows() > 0 {
-                panel.go_up()
+                self.go_up()
             };
         };
         let path = panel.place.path.join(&entry.name);
@@ -18,10 +18,20 @@ impl App {
             panel.open_path(path);
         } else if !panel.place.is_local() {
             self.show_note(ask::VIEW_OR_EDIT);
-        } else if ["WAYLAND_DISPLAY", "DISPLAY"].iter().any(|v| std::env::var_os(v).is_some()) {
+        } else if sys::has_desktop() {
             self.open_with_desktop(&path);
         } else {
             self.show_file(text::find_viewer(), NO_VIEWER);
+        }
+    }
+
+    /// Opens the folder above. Above the root of a disk there are the other disks.
+    pub(super) fn go_up(&mut self) {
+        let panel = self.active_panel();
+        if panel.place.parent().is_some() {
+            panel.go_up();
+        } else if panel.has_up() {
+            self.show_places(self.active);
         }
     }
 
@@ -42,18 +52,15 @@ impl App {
             return self.show_server_file(&server, path, program);
         }
         let line = format!("{program} {}", shell::quote_word(name));
-        self.outside = Some(Outside::Run(line, place.path));
+        self.outside = Some(Outside::Run(line, shell::choose_folder(&place.path)));
     }
 
     pub(super) fn open_with_desktop(&mut self, path: &Path) {
-        use std::process::{Command, Stdio};
-        let mut command = Command::new("xdg-open");
-        command.arg(path).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
-        let name = format::name(path);
+        let (path, name) = (path.to_path_buf(), format::name(path));
         self.run_in_background(
-            move || command.status(),
-            move |app, status| {
-                if !status.is_ok_and(|status| status.success()) {
+            move || sys::open_with_desktop(&path),
+            move |app, is_open| {
+                if !is_open {
                     app.show_note(&format!("No program could open {name}."));
                 }
             },
@@ -76,7 +83,7 @@ impl App {
     }
 
     pub(super) fn edit_address(&mut self) {
-        let path = self.active_panel().place.path.to_string_lossy().into_owned();
+        let path = ask::path_text(&self.active_panel().place);
         let dialog = Dialog::new("Go to folder", "")
             .text("Folder", &path, "/")
             .close("Cancel", Look::Plain)
@@ -103,20 +110,13 @@ impl App {
     /// Places on this computer, and the open connections.
     pub(super) fn show_places(&mut self, panel: usize) {
         self.active = panel;
-        let mut places = vec![
-            ("Home".to_string(), Place::local(home())),
-            ("File system".into(), Place::local("/")),
-        ];
-        for path in
-            parse_mounts(&std::fs::read_to_string("/proc/self/mountinfo").unwrap_or_default())
-        {
-            places.push((format::name(&path), Place::local(path)));
-        }
+        let mut places = vec![("Home".to_string(), Place::local(home()))];
+        places.extend(sys::list_disks().into_iter().map(|(name, path)| (name, Place::local(path))));
         for server in self.connections.iter().filter(|server| !server.is_lost()) {
             places.push((server.profile().name.clone(), Place::on(server, server.first_folder())));
         }
         let rows = places.iter().map(|(name, place)| {
-            let path = place.path.display().to_string();
+            let path = ask::path_text(place);
             (name.clone(), if *name == path { String::new() } else { path })
         });
         let dialog = Dialog::new("Places", "").list(rows.collect(), 0);
@@ -125,16 +125,4 @@ impl App {
         });
         self.show_dialog(dialog.start());
     }
-}
-
-/// Disks that were mounted for people, from the list of the kernel.
-pub(super) fn parse_mounts(text: &str) -> Vec<PathBuf> {
-    let path = |line: &str| {
-        // Spaces in names are written as numbers.
-        let path = line.split(' ').nth(4)?;
-        let path = path.replace("\\040", " ").replace("\\011", "\t").replace("\\134", "\\");
-        let shown = ["/media/", "/run/media/", "/mnt"].iter().any(|start| path.starts_with(start));
-        shown.then(|| PathBuf::from(path))
-    };
-    text.lines().filter_map(path).collect()
 }

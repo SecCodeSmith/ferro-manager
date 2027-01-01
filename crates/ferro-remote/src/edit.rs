@@ -1,7 +1,6 @@
 //! Looking into a file on a server, and editing it as a copy on this computer.
 
-use std::io::Read;
-use std::os::unix::fs::MetadataExt;
+use std::io::{ErrorKind, Read};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -12,6 +11,7 @@ use crate::connection::{Connection, make_attributes, read_attributes};
 use crate::error::Error;
 use crate::files::{create_private_file, create_private_folder, random_name};
 use crate::storage::{ServerStorage, Storage, TargetStorage, find_free_path, replace_in_steps};
+use crate::sys::{self, to_server};
 
 /// Larger files are copied as a job, which can be paused and shows its progress.
 const LARGEST: u64 = 100 << 20;
@@ -32,17 +32,11 @@ pub enum SaveError {
 
 /// Tells whether a file on this computer was written again.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Stamp {
-    number: u64,
-    size: u64,
-    time: (i64, i64),
-}
+pub struct Stamp(sys::Version);
 
 impl Stamp {
     fn read(path: &Path) -> std::io::Result<Self> {
-        let meta = path.metadata()?;
-        let time = (meta.mtime(), meta.mtime_nsec());
-        Ok(Self { number: meta.ino(), size: meta.len(), time })
+        sys::read_version(path).map(Self)
     }
 }
 
@@ -66,7 +60,10 @@ pub struct WorkingCopy {
 
 impl Drop for WorkingCopy {
     fn drop(&mut self) {
-        if !self.has_changes() {
+        // A copy that exists but cannot be looked at may have changes.
+        let is_unknown = Stamp::read(&self.local)
+            .is_err_and(|e| !matches!(e.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory));
+        if !is_unknown && !self.has_changes() {
             // Ferro created this folder for this file only.
             let _ = std::fs::remove_dir_all(&self.folder);
         }
@@ -90,7 +87,9 @@ impl Connection {
 
     /// A pipe would block for ever.
     fn check_is_file(&self, path: &Path) -> Result<FileStat, Error> {
-        let stat = self.sftp().and_then(|s| s.stat(path).map_err(|e| self.explain_error(&e)));
+        let stat = self
+            .sftp()
+            .and_then(|sftp| sftp.stat(&to_server(path)?).map_err(|e| self.explain_error(&e)));
         let stat = stat.map_err(from_reason)?;
         match read_attributes(&stat).0.kind {
             Kind::File => Ok(stat),
@@ -100,7 +99,7 @@ impl Connection {
     }
 
     fn read_bytes(&self, path: &Path, limit: u64) -> Result<Vec<u8>, Reason> {
-        let file = self.sftp()?.open(path).map_err(|e| self.explain_error(&e))?;
+        let file = self.sftp()?.open(&*to_server(path)?).map_err(|e| self.explain_error(&e))?;
         let mut bytes = Vec::new();
         // Larger steps let the server answer without waiting for each question.
         let mut file = std::io::BufReader::with_capacity(256 * 1024, file.take(limit));
@@ -119,10 +118,12 @@ impl WorkingCopy {
             return Err(Error::Invalid(text.into()));
         }
         let name = path.file_name().ok_or_else(|| from_reason(Reason::NotFound))?;
+        sys::check_target(Path::new(name)).map_err(from_reason)?;
         // Saving must replace the file and not the link to it.
-        let real =
-            server.sftp().and_then(|s| s.realpath(path).map_err(|e| server.explain_error(&e)));
-        let real = real.map_err(from_reason)?;
+        let real = server.sftp().and_then(|sftp| {
+            sys::find_real_path(sftp, &to_server(path)?).map_err(|e| server.explain_error(&e))
+        });
+        let real = sys::from_server(real.map_err(from_reason)?);
         let bytes = server.read_bytes(&real, LARGEST + 1).map_err(from_reason)?;
         let after = server.read_info(&real).map_err(from_reason)?;
         if bytes.len() as u64 != known.size || after.map(|(info, _)| info) != Some(known) {
@@ -209,10 +210,13 @@ impl WorkingCopy {
 
     /// The content, if the editor did not write at the same time.
     fn read_local(&self) -> Result<(Vec<u8>, Stamp), SaveError> {
-        let fail = |e: std::io::Error| SaveError::Failed(Reason::System(e.to_string()));
+        let fail = |e: std::io::Error| match sys::is_in_use(&e) {
+            true => SaveError::StillWriting,
+            false => SaveError::Failed(Reason::System(e.to_string())),
+        };
         let stamp = Stamp::read(&self.local).map_err(fail)?;
         let content = std::fs::read(&self.local).map_err(fail)?;
-        if self.stamp() != Some(stamp) || content.len() as u64 != stamp.size {
+        if self.stamp() != Some(stamp) || content.len() as u64 != stamp.0.size {
             return Err(SaveError::StillWriting);
         }
         Ok((content, stamp))
@@ -221,10 +225,11 @@ impl WorkingCopy {
     fn replace(&mut self, content: &[u8], there: FileInfo) -> Result<FileInfo, SaveError> {
         let server = Arc::clone(&self.server);
         let sftp = server.sftp()?;
+        let path = to_server(&self.path)?;
         let fail = |e: ssh2::Error| server.explain_error(&e);
         // A file that is write-protected stays as it is, even if its folder allows a new one.
-        drop(sftp.open_mode(&self.path, OpenFlags::WRITE, 0, OpenType::File).map_err(fail)?);
-        let old = sftp.stat(&self.path).map_err(fail)?;
+        drop(sftp.open_mode(&*path, OpenFlags::WRITE, 0, OpenType::File).map_err(fail)?);
+        let old = sftp.stat(&path).map_err(fail)?;
         self.mode = read_mode(&old);
         match self.upload(content, &self.path, Some((&old, there))) {
             // The folder is protected, or the new file would belong to somebody else.
@@ -243,8 +248,10 @@ impl WorkingCopy {
     ) -> Result<FileInfo, SaveError> {
         let storage = ServerStorage(Arc::clone(&self.server));
         let name = |end| random_name(end).map_err(|e| Reason::System(e.to_string()));
-        let (part, aside) =
-            (target.with_file_name(name("part")?), target.with_file_name(name("old")?));
+        let (part, aside) = (
+            storage.beside(target, name("part")?.as_ref()),
+            storage.beside(target, name("old")?.as_ref()),
+        );
         let mut file = storage.create_file(&part)?;
         let written = file.write_block(content).and_then(|()| file.finish());
         let result = written.map_err(SaveError::from).and_then(|()| {
@@ -271,6 +278,7 @@ impl WorkingCopy {
     /// Gives a new file the owner and the permissions of the old one.
     fn take_over_attributes(&self, part: &Path, old: Option<&FileStat>) -> Result<(), Reason> {
         let sftp = self.server.sftp()?;
+        let part = &*to_server(part)?;
         let fail = |e: ssh2::Error| self.server.explain_error(&e);
         if let Some(old) = old {
             let new = sftp.stat(part).map_err(fail)?;

@@ -29,5 +29,7 @@ tempfile = "3.27.0"
 rustix = { version = "1.1.7", features = ["fs"] }
 
 [target.'cfg(windows)'.dependencies]
+# The own cryptography of Windows has no Ed25519 in libssh2. Linux uses the OpenSSL of the system.
+ssh2 = { version = "0.9.7", features = ["openssl-on-win32", "vendored-openssl"] }
 winapi-util = "0.1"
 winsafe = { version = "0.0.29", features = ["kernel"] }

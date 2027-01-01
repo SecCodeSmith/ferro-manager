@@ -18,12 +18,13 @@ ferro-core = { path = "../ferro-core" }
 ferro-remote = { path = "../ferro-remote" }
 jiff = { version = "1.1.1", default-features = false, features = ["std", "tz-system"] }
 serde = { version = "1.0.230", features = ["derive"] }
-shlex = "2.0.1"
 toml = "1.2.3"
 
 [target.'cfg(unix)'.dependencies]
+shlex = "2.0.1"
 rustix = { version = "1.1.7", features = ["fs", "process"] }
 
 [target.'cfg(windows)'.dependencies]
-winapi-util = "0.1"
+# Windows has no time zones with the names that jiff knows.
+jiff = { version = "1.1.1", default-features = false, features = ["tzdb-bundle-platform"] }
 winsafe = { version = "0.0.29", features = ["kernel"] }

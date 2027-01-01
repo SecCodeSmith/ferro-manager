@@ -18,6 +18,7 @@ use crate::error::Error;
 use crate::hosts::{self, Known, Trust};
 use crate::keys::{Authorized, Key, Keys};
 use crate::settings::{Login, Profile};
+use crate::sys;
 
 const CONNECT: Duration = Duration::from_secs(10);
 /// The longest wait for one answer of the server.
@@ -127,7 +128,7 @@ impl Handshake {
                     Keys::check_passphrase(path, secret)?;
                 }
                 let secret = protected.then_some(secret);
-                session.userauth_pubkey_file(user, None, path, secret).map_err(refused)?;
+                sys::login_with_key(session, user, path, secret).map_err(refused)?;
             }
             Login::Agent => self.login_with_agent()?,
         }
@@ -220,7 +221,8 @@ impl Connection {
     fn open(session: Session, profile: Profile) -> Result<Arc<Self>, Error> {
         let server = |e: ssh2::Error| Error::Server(e.message().to_string());
         let sftp = session.sftp().map_err(server)?;
-        let home = sftp.realpath(Path::new(".")).map_err(server)?;
+        let home = sys::find_real_path(&sftp, Path::new(".")).map_err(server)?;
+        let home = sys::from_server(home);
         let lost = AtomicBool::new(false);
         let connection = Arc::new(Self { wire: Some((session, sftp)), profile, home, lost });
         let weak = Arc::downgrade(&connection);
@@ -242,7 +244,7 @@ impl Connection {
     pub fn first_folder(&self) -> PathBuf {
         match self.profile.folder.as_str() {
             "" => self.home.clone(),
-            folder => folder.into(),
+            folder => sys::from_server(folder.into()),
         }
     }
 
@@ -290,9 +292,9 @@ impl Connection {
 
     /// Reads and writes report less detail, so a small question shows what is broken.
     pub(crate) fn explain_io_error(&self, error: &std::io::Error) -> Reason {
-        let answer = self
-            .sftp()
-            .and_then(|sftp| sftp.stat(&self.home).map(|_| ()).map_err(|e| self.explain_error(&e)));
+        let answer = self.sftp().and_then(|sftp| {
+            sftp.stat(&sys::to_server(&self.home)?).map(|_| ()).map_err(|e| self.explain_error(&e))
+        });
         match answer {
             Err(reason) if self.is_lost() => reason,
             _ => Reason::System(format!("the server reported: {error}")),
@@ -301,7 +303,7 @@ impl Connection {
 
     /// Details of the item itself. A link is not followed.
     pub(crate) fn read_info(&self, path: &Path) -> Result<Option<(FileInfo, u32)>, Reason> {
-        match self.sftp()?.lstat(path) {
+        match self.sftp()?.lstat(&sys::to_server(path)?) {
             Ok(stat) => Ok(Some(read_attributes(&stat))),
             Err(e) => match self.explain_error(&e) {
                 Reason::NotFound => Ok(None),
@@ -314,15 +316,21 @@ impl Connection {
     pub fn list_folder(&self, folder: &Path) -> Result<Vec<Item>, Reason> {
         let sftp = self.sftp()?;
         let mut items = Vec::new();
-        for (path, stat) in sftp.readdir(folder).map_err(|e| self.explain_error(&e))? {
+        let sent = sys::to_server(folder)?;
+        let found = sys::read_server_folder(sftp, &sent).map_err(|e| self.explain_error(&e))?;
+        for (path, stat) in found {
             // A server must not be able to choose a path outside of the folder.
-            let Some(name) = extract_plain_name(folder, &path) else { continue };
-            let path = folder.join(&name);
+            let Some(name) = extract_plain_name(&sent, &path) else { continue };
             let (info, mode) = read_attributes(&stat);
             let is_link = info.kind == Kind::Link;
-            let link = is_link.then(|| sftp.readlink(&path).unwrap_or_default());
+            // Nothing can be asked about a name that cannot be sent.
+            let path = folder.join(&name);
+            let path = sys::to_server(&path).ok().filter(|_| is_link);
+            let link = is_link.then(|| {
+                path.as_deref().map_or_else(PathBuf::new, |path| sys::read_server_link(sftp, path))
+            });
             let folder = info.kind == Kind::Folder
-                || (is_link && sftp.stat(&path).is_ok_and(|stat| stat.is_dir()));
+                || path.is_some_and(|path| sftp.stat(&path).is_ok_and(|stat| stat.is_dir()));
             items.push(Item { name, folder, info, mode, link });
         }
         Ok(items)
@@ -336,7 +344,8 @@ impl Connection {
             Error::Server(e.message().to_string())
         };
         let io = |e: std::io::Error| Error::Server(e.to_string());
-        let folder = self.home.join(".ssh");
+        let home = sys::to_server(&self.home).map_err(|e| Error::Server(e.to_string()))?;
+        let folder = home.join(".ssh");
         if sftp.stat(&folder).is_err() {
             sftp.mkdir(&folder, 0o700).map_err(server)?;
         }

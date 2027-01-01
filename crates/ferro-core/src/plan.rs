@@ -4,11 +4,9 @@ use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use rustix::fs::{Access, AtFlags, StatxFlags, accessat, fstatvfs, statx};
-use rustix::io::Errno;
-
 use crate::error::{Error, Reason};
-use crate::fsx::{self, Ident, Io, Kind};
+use crate::fsx::{self, Ident, Kind};
+use crate::sys::{self, Errno};
 use crate::trash::TrashEntry;
 
 /// What a job does.
@@ -271,18 +269,7 @@ fn to_absolute(path: &Path) -> Result<PathBuf, Error> {
 }
 
 fn check_target_folder(path: &Path) -> Result<PathBuf, Error> {
-    path.canonicalize()
-        .map_err(|e| path_error(path, e.raw_os_error().map_or(Errno::IO, Errno::from_raw_os_error)))
-}
-
-fn find_mount(path: &Path) -> Io<(u64, Option<u64>)> {
-    let dir = fsx::open_dir(path)?;
-    let device = fsx::read_ident(&dir)?.dev;
-    let id = statx(&dir, "", AtFlags::EMPTY_PATH, StatxFlags::MNT_ID)
-        .ok()
-        .filter(|x| x.stx_mask & StatxFlags::MNT_ID.bits() != 0)
-        .map(|x| x.stx_mnt_id);
-    Ok((device, id))
+    sys::find_real_folder(path).map_err(|e| path_error(path, e))
 }
 
 #[derive(Default)]
@@ -304,7 +291,7 @@ impl Builder {
     }
 
     fn add_children(&mut self, path: &Path) -> Vec<PathBuf> {
-        match fsx::list_names(path) {
+        match sys::list_names(path) {
             Ok(names) => names.into_iter().map(|name| path.join(name)).collect(),
             Err(e) => {
                 self.add_problem(path, e);
@@ -334,7 +321,9 @@ impl Builder {
             Some(_) => fsx::find_ident(&target).map_err(|e| path_error(&target, e))?,
             None => None,
         };
-        if existing.is_some_and(|existing| existing.same_object(&ident)) {
+        if existing.is_some_and(|existing| existing.same_object(&ident))
+            || sys::is_same_path(&source, &target)
+        {
             return Err(Error::SameItem(source));
         }
         let merge = ident.is_dir() && existing.is_some_and(|e| e.is_dir());
@@ -346,7 +335,7 @@ impl Builder {
             fsx::split_parent_and_name(&source).map_err(|e| path_error(&source, e))?;
         let one_mount = moving
             && place.is_some()
-            && find_mount(folder).ok() == place
+            && sys::find_mount(folder).ok() == place
             && place.is_some_and(|(device, _)| device == ident.dev);
         if one_mount && !merge {
             self.add_item(Item::new(Action::Rename, source, Some(target), ident), parent);
@@ -359,18 +348,16 @@ impl Builder {
             // A pipe or socket cannot be copied, so it cannot change its file system either.
             Kind::Special => Action::Special,
         };
-        if ident.kind() == Kind::File {
-            let readable = fsx::open_parent(&source)
-                .and_then(|(dir, name)| accessat(dir, name, Access::READ_OK, AtFlags::EACCESS));
-            if let Err(e) = readable {
-                self.add_problem(&source, e);
-            }
+        if ident.kind() == Kind::File
+            && let Err(e) = sys::check_readable(&source)
+        {
+            self.add_problem(&source, e);
         }
         let mut item = Item::new(action, source.clone(), Some(target.clone()), ident);
         item.remove_source = moving;
         let index = self.add_item(item, parent);
         if action == Action::Folder {
-            let inner = if merge { find_mount(&target).ok() } else { None };
+            let inner = if merge { sys::find_mount(&target).ok() } else { None };
             for child in self.add_children(&source) {
                 let to = target.join(child.file_name().unwrap_or_default());
                 self.add_transfer(child, to, Some(index), moving, inner)?;
@@ -419,11 +406,6 @@ pub(crate) fn count_items_again(items: &[Item]) -> usize {
     builder.items.len()
 }
 
-/// Whether the user can add and remove names in a folder.
-fn is_writable(path: &Path) -> Io<()> {
-    accessat(fsx::open_dir(path)?, ".", Access::WRITE_OK | Access::EXEC_OK, AtFlags::EACCESS)
-}
-
 pub(crate) fn plan(request: Request) -> Result<Plan, Error> {
     let mut builder = Builder::default();
     match request {
@@ -450,11 +432,12 @@ pub(crate) fn plan(request: Request) -> Result<Plan, Error> {
             for entry in entries {
                 let stored = to_absolute(&entry.stored)?;
                 let ident = fsx::read_ident_of_path(&stored).map_err(|e| path_error(&stored, e))?;
-                if let Ok(Some(_)) = fsx::find_ident(&entry.original) {
-                    let (source, target) = (stored.clone(), entry.original.clone());
+                let original = sys::find_place_to_restore(entry.original);
+                if let Ok(Some(_)) = fsx::find_ident(&original) {
+                    let (source, target) = (stored.clone(), original.clone());
                     builder.conflicts.push(Conflict { source, target });
                 }
-                let item = Item::new(Action::Restore, stored, Some(entry.original), ident);
+                let item = Item::new(Action::Restore, stored, Some(original), ident);
                 builder.add_item(item, None);
             }
             Ok(builder.finish(JobKind::Restore))
@@ -466,11 +449,7 @@ pub(crate) fn plan(request: Request) -> Result<Plan, Error> {
 
 /// Refuses a name that no item can have.
 pub fn check_name(name: &OsStr) -> Result<(), Error> {
-    let bytes = name.as_encoded_bytes();
-    if matches!(bytes, b"" | b"." | b"..") || bytes.contains(&b'/') || bytes.contains(&0) {
-        return Err(Error::BadName(name.to_os_string()));
-    }
-    Ok(())
+    if sys::is_possible_name(name) { Ok(()) } else { Err(Error::BadName(name.to_os_string())) }
 }
 
 /// The path of a name in a folder, if the name is possible and nothing has it.
@@ -487,7 +466,13 @@ fn find_unused_path(folder: &Path, name: &OsStr) -> Result<PathBuf, Error> {
 fn plan_rename(mut builder: Builder, source: &Path, name: &OsStr) -> Result<Plan, Error> {
     let source = to_absolute(source)?;
     let ident = fsx::read_ident_of_path(&source).map_err(|e| path_error(&source, e))?;
-    let target = find_unused_path(source.parent().unwrap_or(Path::new("/")), name)?;
+    check_name(name)?;
+    let other_case = source.with_file_name(name);
+    let target = if sys::is_case_change(&source, &other_case) {
+        other_case
+    } else {
+        find_unused_path(source.parent().unwrap_or(Path::new("/")), name)?
+    };
     check_removable(&mut builder, &source);
     builder.add_item(Item::new(Action::Rename, source, Some(target.clone()), ident), None);
     Ok(Plan { target: Some(target), ..builder.finish(JobKind::Rename) })
@@ -495,10 +480,10 @@ fn plan_rename(mut builder: Builder, source: &Path, name: &OsStr) -> Result<Plan
 
 fn plan_new_folder(mut builder: Builder, parent: &Path, name: &OsStr) -> Result<Plan, Error> {
     let parent = check_target_folder(parent)?;
-    let around = fsx::open_dir(&parent).and_then(fsx::read_ident);
+    let around = sys::open_dir(&parent).and_then(|dir| sys::read_dir_ident(&dir));
     let around = around.map_err(|e| path_error(&parent, e))?;
     let path = find_unused_path(&parent, name)?;
-    if is_writable(&parent).is_err() {
+    if sys::check_writable(&parent).is_err() {
         return Err(Error::TargetNotWritable(parent));
     }
     builder.add_item(Item::new(Action::NewFolder, path.clone(), Some(path), around), None);
@@ -506,7 +491,7 @@ fn plan_new_folder(mut builder: Builder, parent: &Path, name: &OsStr) -> Result<
 }
 
 fn check_removable(builder: &mut Builder, path: &Path) {
-    if let Some(Err(e)) = path.parent().map(is_writable) {
+    if let Err(e) = sys::check_removable(path) {
         builder.add_problem(path, e);
     }
 }
@@ -521,19 +506,17 @@ fn transfer(
     if !target.is_dir() {
         return Err(Error::TargetNotFolder(target));
     }
-    if is_writable(&target).is_err() {
+    if sys::check_writable(&target).is_err() {
         return Err(Error::TargetNotWritable(target));
     }
-    let mut above = Vec::new();
-    for folder in target.ancestors() {
-        let ident = fsx::open_dir(folder).and_then(fsx::read_ident);
-        above.push(ident.map_err(|e| path_error(folder, e))?);
-    }
-    let place = find_mount(&target).ok();
+    let above = sys::read_idents_above(&target).map_err(|(path, e)| path_error(&path, e))?;
+    let place = sys::find_mount(&target).ok();
     for source in sources {
         let source = to_absolute(&source)?;
         let ident = fsx::read_ident_of_path(&source).map_err(|e| path_error(&source, e))?;
-        if ident.is_dir() && above.iter().any(|folder| folder.same_object(&ident)) {
+        let is_above = above.iter().any(|folder| folder.same_object(&ident))
+            || sys::is_at_or_below(&target, &source);
+        if ident.is_dir() && is_above {
             return Err(Error::IntoItself(source));
         }
         if moving {
@@ -543,6 +526,6 @@ fn transfer(
         builder.add_transfer(source, target.join(name), None, moving, place)?;
     }
     let kind = if moving { JobKind::Move } else { JobKind::Copy };
-    let free = fsx::open_dir(&target).and_then(fstatvfs).map(|fs| fs.f_bavail * fs.f_frsize).ok();
+    let free = sys::read_free_space(&target).ok();
     Ok(Plan { free_bytes: free, target: Some(target), ..builder.finish(kind) })
 }

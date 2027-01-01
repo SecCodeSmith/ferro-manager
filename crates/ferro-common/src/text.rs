@@ -7,14 +7,12 @@ use ferro_remote::Place;
 
 use crate::ask::ONE_ITEM;
 use crate::format;
+use crate::sys::{self, EDITORS, VIEWERS};
 
 /// More would make the window slow.
 const LIMIT: usize = 1 << 20;
 /// Longer lines are broken for the same reason.
 const LONGEST_LINE: usize = 2000;
-
-const VIEWERS: &[&str] = &["less", "more"];
-const EDITORS: &[&str] = &["editor", "nano", "vim", "vi"];
 
 /// The beginning of a text file.
 #[derive(Debug, PartialEq, Eq)]
@@ -93,32 +91,27 @@ fn break_long_lines(text: &str) -> String {
 
 /// The command that shows a file in the terminal.
 pub fn find_viewer() -> Option<String> {
-    find_program(&["PAGER"], VIEWERS, read_variable, is_installed)
+    choose_program(&["PAGER"], VIEWERS, read_variable, sys::find_program)
 }
 
 /// The command that edits a file in the terminal.
 pub fn find_editor() -> Option<String> {
-    find_program(&["VISUAL", "EDITOR"], EDITORS, read_variable, is_installed)
+    choose_program(&["VISUAL", "EDITOR"], EDITORS, read_variable, sys::find_program)
 }
 
 /// What the person chose, or else the first program that is there.
-fn find_program(
+fn choose_program(
     variables: &[&str],
     programs: &[&str],
     read: impl Fn(&str) -> Option<String>,
-    is_there: impl Fn(&str) -> bool,
+    find: impl Fn(&str) -> Option<String>,
 ) -> Option<String> {
     let chosen = variables.iter().filter_map(|name| read(name)).find(|v| !v.trim().is_empty());
-    chosen.or_else(|| programs.iter().find(|name| is_there(name)).map(ToString::to_string))
+    chosen.or_else(|| programs.iter().find_map(|name| find(name)))
 }
 
 fn read_variable(name: &str) -> Option<String> {
     std::env::var(name).ok()
-}
-
-fn is_installed(program: &str) -> bool {
-    let folders = std::env::var_os("PATH").unwrap_or_default();
-    std::env::split_paths(&folders).any(|folder| folder.join(program).is_file())
 }
 
 #[cfg(test)]
@@ -156,6 +149,7 @@ mod tests {
         let choose = |paths: Vec<PathBuf>| choose_file(&here, paths);
         assert_eq!(choose(vec![path.clone()]), Ok(path.clone()));
         assert!(choose(vec![dir.path().into()]).unwrap_err().contains("is a folder"));
+        #[cfg(unix)]
         assert!(choose(vec!["/dev/null".into()]).unwrap_err().contains("special file"));
         assert!(choose(vec![dir.path().join("gone")]).is_err());
         assert_eq!(choose(vec![path.clone(), path]), Err(ONE_ITEM.into()));
@@ -170,11 +164,13 @@ mod tests {
             let read = |name: &str| {
                 set.iter().find(|(other, _)| *other == name).map(|(_, value)| value.to_string())
             };
-            find_program(&["VISUAL", "EDITOR"], EDITORS, read, |name| installed.contains(&name))
+            let find = |name: &str| installed.contains(&name).then(|| name.to_string());
+            choose_program(&["VISUAL", "EDITOR"], EDITORS, read, find)
         };
         assert_eq!(find(&[("EDITOR", "ed"), ("VISUAL", "code -w")], &[]).unwrap(), "code -w");
         assert_eq!(find(&[("EDITOR", "ed"), ("VISUAL", " ")], &["vi"]).unwrap(), "ed");
-        assert_eq!(find(&[], &["vi", "nano"]).unwrap(), "nano");
+        let (better, other) = if cfg!(windows) { ("edit", "notepad") } else { ("nano", "vi") };
+        assert_eq!(find(&[], &[other, better]).unwrap(), better);
         assert_eq!(find(&[], &[]), None);
     }
 }

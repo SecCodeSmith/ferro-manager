@@ -2,10 +2,14 @@
 //!
 //! `ferro [LEFT FOLDER] [RIGHT FOLDER]`
 
+// Without this, Windows opens a terminal next to the window.
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+
 mod jobs;
 mod note;
 mod panel;
 mod sheet;
+mod system;
 mod window;
 
 use std::path::PathBuf;
@@ -20,7 +24,7 @@ fn main() -> glib::ExitCode {
     };
     // GTK is not needed for this, so it works without a screen too.
     if std::env::args_os().skip(1).any(asks) {
-        println!("{}", ferro_common::about::usage("ferro"));
+        system::print(&ferro_common::about::usage("ferro"));
         return glib::ExitCode::SUCCESS;
     }
     let app = gtk::Application::builder()

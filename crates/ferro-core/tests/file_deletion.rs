@@ -3,16 +3,20 @@
 mod common;
 
 use std::fs;
+#[cfg(unix)]
 use std::os::unix::fs::{MetadataExt, PermissionsExt, symlink};
+#[cfg(unix)]
 use std::path::PathBuf;
 
 use common::*;
 use ferro_core::{Answer, Error, Kind, Options, Outcome, Question, Reason, Request, Status};
 
+#[cfg(unix)]
 fn user() -> u32 {
     rustix::process::geteuid().as_raw()
 }
 
+#[cfg(unix)]
 /// A real mount point whose top folder may be changed, and a home on another file system.
 fn mounted_disk() -> Option<(World, PathBuf, std::sync::MutexGuard<'static, ()>)> {
     static ONE_AT_A_TIME: std::sync::Mutex<()> = std::sync::Mutex::new(());
@@ -22,6 +26,7 @@ fn mounted_disk() -> Option<(World, PathBuf, std::sync::MutexGuard<'static, ()>)
 }
 
 /// Scenario: File in the home folder
+#[cfg(unix)]
 #[test]
 fn file_in_the_home_folder() {
     let w = World::new();
@@ -41,6 +46,7 @@ fn file_in_the_home_folder() {
 }
 
 /// Scenario: File on another file system
+#[cfg(unix)]
 #[test]
 fn file_on_another_file_system() {
     // A real mount point is needed here, because the trash belongs to its top folder.
@@ -65,6 +71,7 @@ fn file_on_another_file_system() {
 }
 
 /// Scenario: Unsafe shared trash
+#[cfg(unix)]
 #[test]
 fn unsafe_shared_trash() {
     let Some((w, base, _guard)) = mounted_disk() else { return };
@@ -114,9 +121,12 @@ fn name_already_exists_in_trash() {
 /// Scenario: Symbolic link
 #[test]
 fn symbolic_link() {
+    if !has_links() {
+        return;
+    }
     let w = World::new();
     write(w.root.join("goal/file"), "x");
-    symlink(w.root.join("goal"), w.from.join("link")).expect("link");
+    link_folder(w.root.join("goal"), w.from.join("link")).expect("link");
     assert_eq!(w.run(Request::Trash(vec![w.from.join("link")])).done(), 1);
     assert!(gone(w.from.join("link")));
     assert_eq!(read(w.root.join("goal/file")), "x");
@@ -124,6 +134,7 @@ fn symbolic_link() {
 }
 
 /// Scenario: No usable trash
+/// Scenario: Drive without a Recycle Bin
 #[test]
 fn no_usable_trash() {
     let mut w = World::new();
@@ -143,7 +154,7 @@ fn trash_on_another_disk_is_not_filled_by_copying() {
     let report = w.run(Request::Trash(vec![w.from.join("a")]));
     assert_eq!(report.items[0].reason, Some(Reason::TrashUnavailable));
     assert_eq!(read(w.from.join("a")), "x");
-    assert_eq!(walk(&w.config.home_trash.join("info")).len(), 0);
+    assert_eq!(infos_in(&w.config.home_trash).len(), 0);
 }
 
 /// Scenario: Original place is free
@@ -157,7 +168,7 @@ fn original_place_is_free() {
     assert_eq!(w.run(Request::Restore(w.trashed())).done(), 1);
     assert_eq!(snapshot(&w.from), before);
     assert_eq!(w.trashed().len(), 0);
-    assert_eq!(walk(&w.config.home_trash.join("info")).len(), 0);
+    assert_eq!(infos_in(&w.config.home_trash).len(), 0);
 }
 
 /// Scenario: Original folder is gone
@@ -209,10 +220,13 @@ fn confirmation_is_missing() {
 /// Scenario: Folder contains a link to another folder
 #[test]
 fn folder_contains_a_link_to_another_folder() {
+    if !has_links() {
+        return;
+    }
     let w = World::new();
     write(w.root.join("outside/keep"), "x");
     write(w.from.join("a/deep/file"), "y");
-    symlink(w.root.join("outside"), w.from.join("a/deep/link")).expect("link");
+    link_folder(w.root.join("outside"), w.from.join("a/deep/link")).expect("link");
     let options = Options { confirmed_items: Some(4), ..Options::default() };
     let report = w.run_with(Request::Delete(vec![w.from.join("a")]), options, |q| panic!("{q:?}"));
     assert_eq!(report.done(), 4, "{report:#?}");

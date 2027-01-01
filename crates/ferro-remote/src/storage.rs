@@ -26,6 +26,16 @@ pub(crate) trait Storage: Send {
 
     /// Details of the item itself, or nothing if there is none. A link is not followed.
     fn read_info(&self, path: &Path) -> Result<Option<Info>, Reason>;
+
+    /// The path of an item in a folder.
+    fn join(&self, folder: &Path, name: &OsStr) -> PathBuf {
+        folder.join(name)
+    }
+
+    /// The path of another item in the same folder.
+    fn beside(&self, path: &Path, name: &OsStr) -> PathBuf {
+        self.join(path.parent().unwrap_or(path), name)
+    }
 }
 
 /// The end that files come from. Nothing here can change it.
@@ -37,6 +47,16 @@ pub(crate) trait SourceStorage: Storage {
 
 /// The end that files go to.
 pub(crate) trait TargetStorage: Storage {
+    /// Refuses a path that this place cannot have, or that would lead somewhere else.
+    fn check_target(&self, _: &Path) -> Result<(), Reason> {
+        Ok(())
+    }
+
+    /// The path as the place has it, if two different paths can lead to the same file there.
+    fn find_stored_path(&self, _: &Path) -> Option<PathBuf> {
+        None
+    }
+
     /// Creates a new file that only its owner can read.
     fn create_file(&self, path: &Path) -> Result<Box<dyn FileWriter>, Reason>;
 
@@ -91,7 +111,7 @@ pub(crate) fn find_free_path(
 ) -> Result<PathBuf, Reason> {
     let name = target.file_name().unwrap_or(OsStr::new("file"));
     for number in 2..10_000 {
-        let path = target.with_file_name(ferro_core::numbered(name, number, is_folder, 0));
+        let path = storage.beside(target, &ferro_core::numbered(name, number, is_folder, 0));
         if storage.read_info(&path)?.is_none() {
             return Ok(path);
         }

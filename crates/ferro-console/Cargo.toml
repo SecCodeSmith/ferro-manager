@@ -24,5 +24,9 @@ rustix = { version = "1.1.7", features = ["event", "process", "system"] }
 signal-hook = "0.3.18"
 
 [target.'cfg(windows)'.dependencies]
+# Gives files to their programs.
+opener = { version = "0.8", default-features = false }
+# It notices that the window of the console is closed, and lets Ferro clean up.
+tokio = { version = "1.55.1", default-features = false, features = ["rt", "signal"] }
 winapi-util = "0.1"
 winsafe = { version = "0.0.29", features = ["kernel"] }

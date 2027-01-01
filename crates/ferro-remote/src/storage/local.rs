@@ -1,28 +1,19 @@
 //! Files on this computer.
 
-use std::fs::{DirBuilder, File, OpenOptions, Permissions};
+use std::fs::{File, OpenOptions};
 use std::io::{Read, Write};
-use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
 use ferro_core::{FileInfo, Kind, Reason};
-use rustix::fs::{AtFlags, CWD, OFlags, RenameFlags};
-use rustix::io::Errno;
 
 use super::{FileReader, FileWriter, Info, SourceStorage, Storage, TargetStorage};
+use crate::sys::{self, exact_path, reason_from_io};
 
 pub(crate) struct LocalStorage;
 
-fn reason_from_io(error: std::io::Error) -> Reason {
-    match error.raw_os_error() {
-        Some(code) => Errno::from_raw_os_error(code).into(),
-        None => Reason::System(error.to_string()),
-    }
-}
-
 impl Storage for LocalStorage {
     fn read_info(&self, path: &Path) -> Result<Option<Info>, Reason> {
-        let meta = match path.symlink_metadata() {
+        let meta = match exact_path(path).symlink_metadata() {
             Ok(meta) => meta,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
             Err(e) => return Err(reason_from_io(e)),
@@ -34,15 +25,15 @@ impl Storage for LocalStorage {
             _ => Kind::Special,
         };
         let modified = meta.modified().map_err(reason_from_io)?;
-        Ok(Some((FileInfo { kind, size: meta.len(), modified }, meta.mode() & 0o777)))
+        Ok(Some((FileInfo { kind, size: meta.len(), modified }, sys::read_mode(&meta))))
     }
 }
 
 impl SourceStorage for LocalStorage {
     fn list_folder(&self, path: &Path) -> Result<Vec<(PathBuf, Info)>, Reason> {
         let mut found = Vec::new();
-        for entry in std::fs::read_dir(path).map_err(reason_from_io)? {
-            let path = entry.map_err(reason_from_io)?.path();
+        for entry in std::fs::read_dir(exact_path(path)).map_err(reason_from_io)? {
+            let path = path.join(entry.map_err(reason_from_io)?.file_name());
             if let Some(info) = self.read_info(&path)? {
                 found.push((path, info));
             }
@@ -51,56 +42,49 @@ impl SourceStorage for LocalStorage {
     }
 
     fn open_file(&self, path: &Path) -> Result<Box<dyn FileReader>, Reason> {
-        // The item was a file. A link or pipe that took its place is not opened.
-        let flags = (OFlags::NOFOLLOW | OFlags::NONBLOCK).bits() as i32;
-        let file = OpenOptions::new().read(true).custom_flags(flags).open(path);
-        Ok(Box::new(file.map_err(reason_from_io)?))
+        Ok(Box::new(sys::open_file(&exact_path(path)).map_err(reason_from_io)?))
     }
 }
 
 impl TargetStorage for LocalStorage {
+    fn check_target(&self, path: &Path) -> Result<(), Reason> {
+        sys::check_target(path)
+    }
+
+    fn find_stored_path(&self, path: &Path) -> Option<PathBuf> {
+        sys::find_stored_path(path)
+    }
+
     fn create_file(&self, path: &Path) -> Result<Box<dyn FileWriter>, Reason> {
-        let file = OpenOptions::new().write(true).create_new(true).mode(0o600).open(path);
+        let mut options = sys::make_file_options(0o600);
+        let file = options.write(true).create_new(true).open(exact_path(path));
         Ok(Box::new(file.map_err(reason_from_io)?))
     }
 
     fn create_folder(&self, path: &Path, mode: u32) -> Result<(), Reason> {
-        DirBuilder::new().mode(mode | 0o700).create(path).map_err(reason_from_io)
+        sys::make_folder_builder(mode | 0o700).create(exact_path(path)).map_err(reason_from_io)
     }
 
     fn rename_without_replacing(&self, part: &Path, target: &Path) -> Result<(), Reason> {
-        match rustix::fs::renameat_with(CWD, part, CWD, target, RenameFlags::NOREPLACE) {
-            // Some file systems do not know this flag, but have hard links.
-            Err(Errno::INVAL | Errno::NOSYS | Errno::OPNOTSUPP) => {
-                rustix::fs::linkat(CWD, part, CWD, target, AtFlags::empty())
-                    .and_then(|()| rustix::fs::unlink(part))
-                    .map_err(|errno| match errno {
-                        Errno::PERM | Errno::OPNOTSUPP | Errno::MLINK => {
-                            Reason::System("this file system cannot rename safely".into())
-                        }
-                        other => other.into(),
-                    })
-            }
-            other => other.map_err(Into::into),
-        }
+        sys::rename_without_replacing(part, target)
     }
 
     fn remove_file(&self, path: &Path) -> Result<(), Reason> {
-        std::fs::remove_file(path).map_err(reason_from_io)
+        sys::remove_file(&exact_path(path)).map_err(reason_from_io)
     }
 
     fn remove_folder(&self, path: &Path) -> Result<(), Reason> {
-        std::fs::remove_dir(path).map_err(reason_from_io)
+        std::fs::remove_dir(exact_path(path)).map_err(reason_from_io)
     }
 
     fn flush_folder(&self, path: &Path) -> Result<(), Reason> {
-        File::open(path).and_then(|folder| folder.sync_all()).map_err(reason_from_io)
+        sys::flush_folder(path).map_err(reason_from_io)
     }
 
     fn apply_info(&self, path: &Path, (info, mode): &Info) {
-        let _ = OpenOptions::new().write(true).open(path).and_then(|file| {
+        let _ = OpenOptions::new().write(true).open(exact_path(path)).and_then(|file| {
             file.set_modified(info.modified)?;
-            file.set_permissions(Permissions::from_mode(*mode))
+            sys::set_mode(&file, *mode)
         });
     }
 }

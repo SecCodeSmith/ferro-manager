@@ -3,6 +3,7 @@
 use std::path::PathBuf;
 use std::rc::Rc;
 
+use ferro_common::ask::{MOVE_TO_TRASH, TRASH};
 use ferro_core::Request;
 use ferro_remote::{Authorized, Key, Keys, Zeroizing};
 use gtk::prelude::*;
@@ -71,7 +72,7 @@ impl App {
             let calls: [(&str, KeyCommand); 3] = [
                 ("Allow on server", |app, key| app.allow_key(key)),
                 ("Passphrase", |app, key| app.change_passphrase(key)),
-                ("Move to trash", |app, key| app.trash_key(&key)),
+                (MOVE_TO_TRASH, |app, key| app.trash_key(&key)),
             ];
             for (name, call) in calls {
                 let button = gtk::Button::with_label(name);
@@ -144,7 +145,7 @@ impl App {
 
     fn import_key(self: &Rc<Self>) {
         let dialog = gtk::FileDialog::builder().title("Choose a private key").modal(true).build();
-        dialog.set_initial_folder(Some(&gio::File::for_path(glib::home_dir())));
+        dialog.set_initial_folder(Some(&gio::File::for_path(ferro_common::home())));
         let app = Rc::clone(self);
         glib::spawn_future_local(async move {
             // An error means that nothing was chosen.
@@ -255,16 +256,19 @@ impl App {
     }
 
     fn trash_key(self: &Rc<Self>, key: &Key) {
-        let title = format!("Move {} to trash?", key.name);
-        let text = "Servers that accept only this key will not let you in. The private key stays \
-                    readable in the trash until you empty it.";
-        let mut sheet = Sheet::new(&title, text);
+        let title = format!("Move {} to {TRASH}?", key.name);
+        let bin = if TRASH == "trash" { "the trash" } else { TRASH };
+        let text = format!(
+            "Servers that accept only this key will not let you in. The private key stays \
+             readable in {bin} until you empty it."
+        );
+        let mut sheet = Sheet::new(&title, &text);
         sheet.button(&self.sheets, "Cancel", Look::Plain, self.back_to(&key.name));
         let files = key.files();
         let trash = weak_call(self, move |app| {
             app.plan_job(Request::Trash(files.clone()), files.clone());
         });
-        sheet.button(&self.sheets, "Move to trash", Look::Danger, trash);
+        sheet.button(&self.sheets, MOVE_TO_TRASH, Look::Danger, trash);
         self.sheets.show(sheet);
     }
 }

@@ -186,7 +186,7 @@ impl App {
             "colours" => self.show_colours(),
             "keys" => self.show_all_keys(),
             "change-keys" => self.show_bindings(""),
-            "up" => self.active_panel().go_up(),
+            "up" => self.go_up(),
             "back" => self.active_panel().go_back(),
             "forward" => self.active_panel().go_forward(),
             "refresh-both" => self.panels.iter_mut().for_each(Panel::refresh),

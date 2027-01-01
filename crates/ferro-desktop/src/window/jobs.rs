@@ -64,8 +64,8 @@ impl App {
         if !paths.is_empty() {
             let what = format::names(paths.iter().map(PathBuf::as_path));
             let (title, ask) =
-                (format!("Move {what} to trash?"), self.options.borrow().confirm_trash);
-            self.confirm_then(ask, &title, "Move to trash", move |app| {
+                (format!("Move {what} to {TRASH}?"), self.options.borrow().confirm_trash);
+            self.confirm_then(ask, &title, MOVE_TO_TRASH, move |app| {
                 app.plan_job(Request::Trash(paths.clone()), paths.clone());
             });
         }
@@ -169,7 +169,7 @@ impl App {
         let trash = weak_call(self, move |app| {
             app.plan_job(Request::Trash(to_trash.clone()), to_trash.clone());
         });
-        sheet.button(&self.sheets, "Move to trash", Look::Plain, trash);
+        sheet.button(&self.sheets, MOVE_TO_TRASH, Look::Plain, trash);
         let delete = weak_call(self, move |app| {
             let options = JobOptions { confirmed_items: Some(count), ..JobOptions::default() };
             app.start_planned_job(plan.clone(), about.clone(), options);

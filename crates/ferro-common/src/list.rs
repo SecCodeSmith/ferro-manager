@@ -71,6 +71,9 @@ fn read_local(path: &Path, hidden: bool) -> std::io::Result<Content> {
         }
         // The item can be gone already. Then it is simply not shown.
         let Ok(meta) = entry.metadata() else { continue };
+        if !hidden && crate::sys::is_hidden(&meta) {
+            continue;
+        }
         let link = meta.is_symlink().then(|| std::fs::read_link(entry.path()).unwrap_or_default());
         let folder = meta.is_dir() || (link.is_some() && entry.path().is_dir());
         entries.push(Entry {
@@ -82,6 +85,37 @@ fn read_local(path: &Path, hidden: bool) -> std::io::Result<Content> {
             modified: meta.modified().ok(),
         });
     }
-    let free = rustix::fs::statvfs(path).ok().map(|disk| disk.f_bavail * disk.f_frsize);
-    Ok(Content { entries, free })
+    Ok(Content { entries, free: crate::sys::read_free_space(path) })
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+
+    /// Scenario: Hidden files
+    #[test]
+    fn hidden_files() {
+        let dir = tempfile::tempdir().unwrap();
+        for name in [".a", "b", "c"] {
+            std::fs::write(dir.path().join(name), "").unwrap();
+        }
+        let read = |hidden| {
+            let content = read_local(dir.path(), hidden).unwrap();
+            assert!(content.free.is_some_and(|free| free > 0));
+            let mut names: Vec<_> = content.entries.into_iter().map(|entry| entry.shown).collect();
+            names.sort();
+            names
+        };
+        #[cfg(windows)]
+        {
+            let path = dir.path().join("c");
+            let hidden = winsafe::co::FILE_ATTRIBUTE::HIDDEN;
+            winsafe::SetFileAttributes(path.to_str().unwrap(), hidden).unwrap();
+            assert_eq!(read(false), ["b"]);
+        }
+        #[cfg(unix)]
+        assert_eq!(read(false), ["b", "c"]);
+        assert_eq!(read(true), [".a", "b", "c"]);
+    }
 }

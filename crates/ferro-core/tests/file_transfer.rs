@@ -4,13 +4,19 @@ mod common;
 
 use std::ffi::OsStr;
 use std::fs;
-use std::os::unix::ffi::OsStrExt;
-use std::os::unix::fs::{MetadataExt, PermissionsExt, symlink};
+#[cfg(unix)]
+use std::os::unix::fs::{MetadataExt, PermissionsExt};
+#[cfg(unix)]
 use std::os::unix::net::UnixListener;
-use std::time::{Duration, SystemTime};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
+#[cfg(unix)]
+use std::time::SystemTime;
 
 use common::*;
 use ferro_core::{Answer, Error, Note, Options, Outcome, Question, Reason, Status};
+#[cfg(unix)]
 use rustix::fs::{XattrFlags, getxattr, setxattr};
 
 fn overwrite() -> Options {
@@ -258,10 +264,10 @@ fn same_file_system() {
     let w = World::new();
     write(w.from.join("a"), "x");
     write(w.from.join("dir/b"), "y");
-    let before = fs::metadata(w.from.join("dir/b")).expect("meta").ino();
+    let before = item_number(&w.from.join("dir/b"));
     let report = w.run(w.moving(&["a", "dir"]));
     assert_eq!(report.items.len(), 2, "a folder is renamed as one item");
-    assert_eq!(fs::metadata(w.to.join("dir/b")).expect("meta").ino(), before);
+    assert_eq!(item_number(&w.to.join("dir/b")), before);
     assert_eq!(walk(&w.from).len(), 0);
 }
 
@@ -358,6 +364,7 @@ fn move_is_cancelled_between_files() {
 }
 
 /// Scenario: Details are supported
+#[cfg(unix)]
 #[test]
 fn details_are_supported() {
     let w = World::new();
@@ -392,6 +399,7 @@ fn details_are_supported() {
 }
 
 /// Scenario: Detail is not supported
+#[cfg(unix)]
 #[test]
 fn detail_is_not_supported() {
     let mut w = World::new();
@@ -407,6 +415,7 @@ fn detail_is_not_supported() {
 }
 
 /// Scenario: Sparse file
+#[cfg(unix)]
 #[test]
 fn sparse_file() {
     for two_disks in [false, true] {
@@ -424,6 +433,7 @@ fn sparse_file() {
 }
 
 /// Scenario: Owner cannot be kept
+#[cfg(unix)]
 #[test]
 fn owner_cannot_be_kept() {
     let mut w = World::new();
@@ -452,10 +462,13 @@ fn owner_cannot_be_kept() {
 /// Scenario: Link to a file outside the folder
 #[test]
 fn link_to_a_file_outside_the_folder() {
+    if !has_links() {
+        return;
+    }
     let w = World::new();
     write(w.root.join("outside"), "secret");
     fs::create_dir(w.from.join("a")).expect("dir");
-    symlink("../../outside", w.from.join("a/link")).expect("link");
+    link_file("../../outside", w.from.join("a/link")).expect("link");
     w.run(w.copy(&["a"]));
     assert_eq!(fs::read_link(w.to.join("a/link")).expect("link"), OsStr::new("../../outside"));
     assert_eq!(read(w.root.join("outside")), "secret");
@@ -464,8 +477,11 @@ fn link_to_a_file_outside_the_folder() {
 /// Scenario: Broken link
 #[test]
 fn broken_link() {
+    if !has_links() {
+        return;
+    }
     let w = World::new();
-    symlink("/no/such/file", w.from.join("a")).expect("link");
+    link_file("/no/such/file", w.from.join("a")).expect("link");
     assert_eq!(w.run(w.copy(&["a"])).done(), 1);
     assert_eq!(fs::read_link(w.to.join("a")).expect("link"), OsStr::new("/no/such/file"));
 }
@@ -473,6 +489,9 @@ fn broken_link() {
 /// Scenario: Folder is replaced by a link during the job
 #[test]
 fn folder_is_replaced_by_a_link_during_the_job() {
+    if !has_links() {
+        return;
+    }
     for swap_source in [true, false] {
         for moving in [false, true] {
             let mut w = World::new();
@@ -485,9 +504,16 @@ fn folder_is_replaced_by_a_link_during_the_job() {
             }
             let victim = if swap_source { w.from.join("dir") } else { w.to.join("dir") };
             let (outside, away) = (w.root.join("outside"), w.root.join("away"));
-            let swap = once(move || {
-                fs::rename(&victim, &away).expect("away");
-                symlink(&outside, &victim).expect("swap");
+            let swapped = Arc::new(AtomicBool::new(false));
+            let done = Arc::clone(&swapped);
+            let swap = once(move || match fs::rename(&victim, &away) {
+                Ok(()) => {
+                    link_folder(&outside, &victim).expect("swap");
+                    done.store(true, Ordering::SeqCst);
+                }
+                // Windows does not allow it while the job works in the folder.
+                Err(_) if cfg!(windows) => {}
+                Err(e) => panic!("{e}"),
             });
             w.probe(move |name, path| {
                 if name == "place.done" && path.to_string_lossy().contains("dir") {
@@ -501,7 +527,8 @@ fn folder_is_replaced_by_a_link_during_the_job() {
                 Options::default(),
                 |q| panic!("{q:?}"),
             );
-            assert!(report.failed() >= 2, "{report:#?}");
+            let swapped = swapped.load(Ordering::SeqCst);
+            assert_eq!(report.failed() >= 2, swapped, "{report:#?}");
             assert_eq!(snapshot(&w.root.join("outside")), before);
             for path in walk(&w.to) {
                 if fs::symlink_metadata(&path).expect("meta").is_file() {
@@ -532,9 +559,12 @@ fn folder_into_its_own_subfolder() {
 /// Scenario: Same file through another path
 #[test]
 fn same_file_through_another_path() {
+    if !has_links() {
+        return;
+    }
     let w = World::new();
     write(w.from.join("a"), "x");
-    symlink(&w.from, w.root.join("other")).expect("link");
+    link_folder(&w.from, w.root.join("other")).expect("link");
     let sources = vec![w.from.join("a")];
     let request = ferro_core::Request::Copy { sources, target: w.root.join("other") };
     assert!(matches!(w.engine().plan(request), Err(Error::SameItem(_))));
@@ -545,17 +575,18 @@ fn same_file_through_another_path() {
 #[test]
 fn name_is_not_valid_utf8() {
     let w = World::new();
-    let name = OsStr::from_bytes(b"odd\xffname");
-    if fs::write(w.from.join(name), "x").is_err() {
+    let name = odd_name("odd", "name");
+    if fs::write(w.from.join(&name), "x").is_err() {
         return; // exFAT cannot store it
     }
-    let sources = vec![w.from.join(name)];
+    let sources = vec![w.from.join(&name)];
     w.run(ferro_core::Request::Copy { sources, target: w.to.clone() });
     let found = fs::read_dir(&w.to).expect("dir").next().expect("one").expect("entry");
-    assert_eq!(found.file_name().as_bytes(), b"odd\xffname");
+    assert_eq!(found.file_name(), name);
 }
 
 /// Scenario: Folder contains a named pipe
+#[cfg(unix)]
 #[test]
 fn folder_contains_a_named_pipe() {
     let w = World::new();
@@ -628,10 +659,14 @@ fn file_systems_without_exclusive_rename() {
         };
         let report = w.run_with(w.copy(&["a"]), Options::default(), &mut answer);
         assert_eq!(report.done(), 1);
-        let report = w.run_with(w.moving(&["dir"]), Options::default(), &mut answer);
-        assert_eq!(report.done(), 1);
+        // Windows cannot replace an empty folder in one step, but its rename is always safe.
+        if cfg!(unix) {
+            let report = w.run_with(w.moving(&["dir"]), Options::default(), &mut answer);
+            assert_eq!(report.done(), 1);
+            assert_eq!(read(w.to.join("dir/b")), "y");
+        }
         assert_eq!(asked, usize::from(links_too));
-        assert_eq!((read(w.to.join("a")), read(w.to.join("dir/b"))), ("x".into(), "y".into()));
+        assert_eq!(read(w.to.join("a")), "x");
         no_temporary_files(&w.to);
 
         // A taken name is still never replaced.
@@ -673,11 +708,11 @@ fn fat_target() {
     let Some(base) = std::env::var_os("FERRO_TEST_FAT") else { return };
     let mut w = World::new();
     let disk = tempfile::tempdir_in(base).expect("disk");
-    w.to = disk.path().canonicalize().expect("path");
+    w.to = real_path(disk.path());
     w.other = Some(disk);
     write(w.from.join("dir/a.txt"), "new");
     write(w.from.join("dir/big"), bytes(1, 5 << 20));
-    symlink("a.txt", w.from.join("dir/link")).expect("link");
+    link_file("a.txt", w.from.join("dir/link")).expect("link");
     let report = w.run(w.copy(&["dir"]));
     let failed: Vec<_> = report.items.iter().filter(|i| i.status == Status::Failed).collect();
     assert_eq!(failed.len(), 1, "only the link: {report:#?}");

@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use crate::connection::Connection;
 use crate::storage::{LocalStorage, ServerStorage, SourceStorage, TargetStorage};
+use crate::sys::tidy_server_path;
 
 /// A folder on this computer or on a server.
 #[derive(Clone)]
@@ -29,12 +30,15 @@ impl Place {
 
     /// A folder on a server.
     pub fn on(server: &Arc<Connection>, path: impl Into<PathBuf>) -> Self {
-        Self { server: Some(Arc::clone(server)), path: path.into() }
+        Self { server: Some(Arc::clone(server)), path: tidy_server_path(path.into()) }
     }
 
     /// Another folder on the same machine.
     pub fn with_path(&self, path: impl Into<PathBuf>) -> Self {
-        Self { server: self.server.clone(), path: path.into() }
+        match &self.server {
+            Some(server) => Self::on(server, path),
+            None => Self::local(path),
+        }
     }
 
     /// The folder above, except for the root folder.

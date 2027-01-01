@@ -14,6 +14,8 @@ use ferro_common::trail::Trail;
 use ferro_common::{format, home};
 use ferro_remote::{Connection, Place};
 
+use crate::sys::HAS_DISKS_ABOVE;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Sort {
     Name,
@@ -84,8 +86,8 @@ impl Panel {
 
     // ----- Rows -----
 
-    fn has_up(&self) -> bool {
-        self.place.path.parent().is_some()
+    pub fn has_up(&self) -> bool {
+        self.place.path.parent().is_some() || (HAS_DISKS_ABOVE && self.place.is_local())
     }
 
     pub fn rows(&self) -> usize {

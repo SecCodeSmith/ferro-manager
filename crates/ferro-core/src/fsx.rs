@@ -1,18 +1,11 @@
-//! Low-level file system steps. Every step works through open folder handles and never follows
-//! a symbolic link, so a swapped folder cannot lead a job somewhere else.
+//! Steps on files that are the same on every system, built from the ones in [`crate::sys`].
 
 use std::ffi::{OsStr, OsString};
 use std::fmt;
-use std::os::fd::{AsFd, OwnedFd};
-use std::os::unix::ffi::{OsStrExt, OsStringExt};
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use rustix::fs::{
-    AtFlags, CWD, Dir, FileType, Mode, OFlags, RenameFlags, ResolveFlags, Stat, fstat, fstatfs,
-    fsync, linkat, mkdirat, openat, openat2, renameat, renameat_with, statat, unlinkat,
-};
-use rustix::io::Errno;
+use crate::sys::{self, Dir, Errno, Unit};
 
 pub(crate) type Io<T> = Result<T, Errno>;
 
@@ -32,7 +25,7 @@ impl Probe {
 
     pub(crate) fn hit(&self, name: &str, path: &Path) -> Io<()> {
         match self.0.as_ref().and_then(|f| f(name, path)) {
-            Some(code) => Err(Errno::from_raw_os_error(code)),
+            Some(code) => Err(sys::number_to_errno(code)),
             None => Ok(()),
         }
     }
@@ -51,7 +44,7 @@ pub enum Kind {
     File,
     /// A folder.
     Folder,
-    /// A symbolic link.
+    /// A symbolic link. On Windows also a junction.
     Link,
     /// A device, socket or named pipe.
     Special,
@@ -60,39 +53,23 @@ pub enum Kind {
 /// The details that tell whether an item is still the same one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Ident {
+    /// The disk.
     pub dev: u64,
+    /// The number of the item on its disk.
     pub ino: u64,
+    /// The kind and the permissions. On Windows the attributes take the place of the permissions.
     pub mode: u32,
     pub size: u64,
     pub mtime_s: i64,
     pub mtime_ns: i64,
     pub links: u64,
-    /// The file system invents inode numbers, so they cannot be compared later.
+    /// The file system invents item numbers, so they cannot be compared later.
     pub weak: bool,
 }
 
 impl Ident {
-    #[allow(clippy::unnecessary_cast)] // field types differ between architectures
-    pub fn new(stat: &Stat, weak: bool) -> Self {
-        Self {
-            dev: stat.st_dev as u64,
-            ino: stat.st_ino as u64,
-            mode: stat.st_mode as u32,
-            size: stat.st_size as u64,
-            mtime_s: stat.st_mtime as i64,
-            mtime_ns: stat.st_mtime_nsec as i64,
-            links: stat.st_nlink as u64,
-            weak,
-        }
-    }
-
     pub fn kind(&self) -> Kind {
-        match FileType::from_raw_mode(self.mode) {
-            FileType::RegularFile => Kind::File,
-            FileType::Directory => Kind::Folder,
-            FileType::Symlink => Kind::Link,
-            _ => Kind::Special,
-        }
+        sys::mode_to_kind(self.mode)
     }
 
     pub fn is_dir(&self) -> bool {
@@ -101,7 +78,7 @@ impl Ident {
 
     /// Same object right now, reached by any path.
     pub fn same_object(&self, other: &Self) -> bool {
-        self.dev == other.dev && self.ino == other.ino
+        sys::is_same_object(self, other)
     }
 
     /// Same item with unchanged content. Device numbers are left out on purpose, because they
@@ -115,25 +92,10 @@ impl Ident {
     }
 }
 
-/// FAT, exFAT and FUSE do not promise the same inode number after a remount.
-fn weak_inodes(fd: impl AsFd) -> bool {
-    #[allow(clippy::unnecessary_cast)]
-    fstatfs(fd).is_ok_and(|fs| matches!(fs.f_type as u64, 0x4d44 | 0x2011_bab0 | 0x6573_5546))
-}
-
-pub(crate) fn read_ident(fd: impl AsFd) -> Io<Ident> {
-    Ok(Ident::new(&fstat(&fd)?, weak_inodes(&fd)))
-}
-
-pub(crate) fn read_ident_at(dir: impl AsFd, name: &OsStr) -> Io<Ident> {
-    let stat = statat(&dir, name, AtFlags::SYMLINK_NOFOLLOW)?;
-    Ok(Ident::new(&stat, weak_inodes(&dir)))
-}
-
 /// The item at a path, without following a link in any part of the path.
 pub(crate) fn read_ident_of_path(path: &Path) -> Io<Ident> {
     let (dir, name) = open_parent(path)?;
-    read_ident_at(dir, name)
+    sys::read_ident_at(&dir, name)
 }
 
 /// `None` if nothing is there.
@@ -145,30 +107,6 @@ pub(crate) fn find_ident(path: &Path) -> Io<Option<Ident>> {
     }
 }
 
-const FOLDER: OFlags = OFlags::DIRECTORY.union(OFlags::CLOEXEC).union(OFlags::NOFOLLOW);
-
-/// Opens an absolute folder path as a handle for further steps, refusing symbolic links anywhere.
-pub(crate) fn open_dir(path: &Path) -> Io<OwnedFd> {
-    let flags = FOLDER | OFlags::PATH;
-    match openat2(CWD, path, flags, Mode::empty(), ResolveFlags::NO_SYMLINKS) {
-        // Old kernels and some sandboxes do not have this call.
-        Err(Errno::NOSYS | Errno::PERM) => walk_dir(path, flags),
-        other => other,
-    }
-}
-
-fn walk_dir(path: &Path, flags: OFlags) -> Io<OwnedFd> {
-    let mut dir = openat(CWD, "/", flags, Mode::empty())?;
-    for part in path.components() {
-        match part {
-            Component::RootDir => {}
-            Component::Normal(name) => dir = openat(&dir, name, flags, Mode::empty())?,
-            _ => return Err(Errno::INVAL),
-        }
-    }
-    Ok(dir)
-}
-
 pub(crate) fn split_parent_and_name(path: &Path) -> Io<(&Path, &OsStr)> {
     match (path.parent(), path.file_name()) {
         (Some(parent), Some(name)) if path.is_absolute() => Ok((parent, name)),
@@ -176,57 +114,22 @@ pub(crate) fn split_parent_and_name(path: &Path) -> Io<(&Path, &OsStr)> {
     }
 }
 
-pub(crate) fn open_parent(path: &Path) -> Io<(OwnedFd, &OsStr)> {
+pub(crate) fn open_parent(path: &Path) -> Io<(Dir, &OsStr)> {
     let (parent, name) = split_parent_and_name(path)?;
-    Ok((open_dir(parent)?, name))
-}
-
-/// Opens an item for reading. It never blocks on a named pipe and never follows a link.
-pub(crate) fn open_read(dir: impl AsFd, name: &OsStr) -> Io<OwnedFd> {
-    let flags = OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC;
-    openat(dir, name, flags, Mode::empty())
-}
-
-/// The names in a folder, sorted by bytes.
-pub(crate) fn list_names(path: &Path) -> Io<Vec<OsString>> {
-    let dir = open_dir(path)?;
-    let dir = openat(&dir, ".", FOLDER | OFlags::RDONLY, Mode::empty())?;
-    let mut names = Vec::new();
-    for entry in Dir::read_from(&dir)? {
-        let entry = entry?;
-        let name = entry.file_name().to_bytes();
-        if name != b"." && name != b".." {
-            names.push(OsString::from_vec(name.to_vec()));
-        }
-    }
-    names.sort();
-    Ok(names)
-}
-
-/// Writes a folder's entries to storage. Folders that cannot be opened for reading are left to
-/// the kernel.
-pub(crate) fn flush_dir(dir: impl AsFd) -> Io<()> {
-    match openat(dir, ".", FOLDER | OFlags::RDONLY, Mode::empty()) {
-        Ok(fd) => match fsync(fd) {
-            Err(Errno::INVAL | Errno::OPNOTSUPP) => Ok(()),
-            other => other,
-        },
-        Err(Errno::ACCESS) => Ok(()),
-        Err(e) => Err(e),
-    }
+    Ok((sys::open_dir(parent)?, name))
 }
 
 /// Creates a folder and its missing parents, private to the user.
 pub(crate) fn make_dirs(path: &Path) -> Io<()> {
-    if open_dir(path).is_ok() {
+    if sys::open_dir(path).is_ok() {
         return Ok(());
     }
     let (parent, name) = split_parent_and_name(path)?;
     make_dirs(parent)?;
-    let dir = open_dir(parent)?;
-    match mkdirat(&dir, name, Mode::RWXU) {
-        Ok(()) => flush_dir(dir),
-        Err(Errno::EXIST) => open_dir(path).map(drop),
+    let dir = sys::open_dir(parent)?;
+    match sys::make_dir(&dir, name, true) {
+        Ok(()) => sys::flush_dir(&dir),
+        Err(Errno::EXIST) => sys::open_dir(path).map(drop),
         Err(e) => Err(e),
     }
 }
@@ -254,52 +157,56 @@ pub(crate) fn rename_without_replacing(
     let (new_dir, new) = open_parent(to)?;
     let exclusive = probe
         .hit("rename.exclusive", to)
-        .and_then(|()| renameat_with(&old_dir, old, &new_dir, new, RenameFlags::NOREPLACE));
+        .and_then(|()| sys::rename_exclusive(&old_dir, old, &new_dir, new));
     match exclusive {
         Ok(()) => {
+            // Some disks accept another case of the name, but keep the old one.
+            if find_result_of_case_change(from, to) == Some(false) {
+                return Err(Errno::NOSYS);
+            }
             flush_both_folders(&new_dir, &old_dir)?;
             return Ok(Renamed::Done);
         }
         Err(Errno::EXIST) => return Ok(Renamed::Exists),
-        Err(Errno::INVAL | Errno::NOSYS | Errno::OPNOTSUPP) => {}
+        Err(Errno::INVAL | Errno::NOSYS | Errno::OPNOTSUPP)
+            if !is_dir || sys::RENAMES_OVER_FOLDERS => {}
         Err(e) => return Err(e),
     }
 
     if is_dir {
         // A plain rename can replace an empty folder only, so an own empty folder is a safe way.
-        match mkdirat(&new_dir, new, Mode::RWXU) {
+        match sys::make_dir(&new_dir, new, true) {
             Ok(()) => {}
             Err(Errno::EXIST) => return Ok(Renamed::Exists),
             Err(e) => return Err(e),
         }
-        if let Err(e) = renameat(&old_dir, old, &new_dir, new) {
-            let _ = unlinkat(&new_dir, new, AtFlags::REMOVEDIR);
+        if let Err(e) = sys::rename_over(&old_dir, old, &new_dir, new) {
+            let _ = sys::remove_at(&new_dir, new, true);
             return Err(e);
         }
     } else {
         let link = probe
             .hit("rename.link", to)
-            .and_then(|()| linkat(&old_dir, old, &new_dir, new, AtFlags::empty()));
+            .and_then(|()| sys::hard_link(&old_dir, old, &new_dir, new));
         match link {
             Ok(()) => {
-                flush_dir(&new_dir)?;
+                sys::flush_dir(&new_dir)?;
                 probe.hit("rename.linked", to)?;
-                unlinkat(&old_dir, old, AtFlags::empty())?;
+                sys::remove_at(&old_dir, old, false)?;
             }
             Err(Errno::EXIST) => return Ok(Renamed::Exists),
             Err(Errno::PERM | Errno::OPNOTSUPP | Errno::NOSYS | Errno::MLINK | Errno::INVAL) => {
                 if !reserve {
                     return Ok(Renamed::NoSafeWay);
                 }
-                let flags = OFlags::CREATE | OFlags::EXCL | OFlags::WRONLY | OFlags::CLOEXEC;
-                match openat(&new_dir, new, flags, Mode::RUSR | Mode::WUSR) {
+                match sys::create_file(&new_dir, new) {
                     Ok(_) => {}
                     Err(Errno::EXIST) => return Ok(Renamed::Exists),
                     Err(e) => return Err(e),
                 }
                 probe.hit("rename.reserved", to)?;
-                if let Err(e) = renameat(&old_dir, old, &new_dir, new) {
-                    let _ = unlinkat(&new_dir, new, AtFlags::empty());
+                if let Err(e) = sys::rename_over(&old_dir, old, &new_dir, new) {
+                    let _ = sys::remove_at(&new_dir, new, false);
                     return Err(e);
                 }
             }
@@ -310,54 +217,72 @@ pub(crate) fn rename_without_replacing(
     Ok(Renamed::Done)
 }
 
-pub(crate) fn flush_both_folders(new_dir: &OwnedFd, old_dir: &OwnedFd) -> Io<()> {
-    flush_dir(new_dir)?;
-    flush_dir(old_dir)
+pub(crate) fn flush_both_folders(new_dir: &Dir, old_dir: &Dir) -> Io<()> {
+    sys::flush_dir(new_dir)?;
+    sys::flush_dir(old_dir)
 }
 
 /// Removes one item that is not a folder, or one empty folder.
 pub(crate) fn remove(path: &Path, is_dir: bool) -> Io<()> {
     let (dir, name) = open_parent(path)?;
-    let flags = if is_dir { AtFlags::REMOVEDIR } else { AtFlags::empty() };
-    unlinkat(&dir, name, flags)?;
-    flush_dir(dir)
+    sys::remove_at(&dir, name, is_dir)?;
+    sys::flush_dir(&dir)
 }
 
-/// `report.pdf` becomes `report (2).pdf`. Works on bytes, and keeps the name within 255 bytes
-/// after adding `reserve` more.
+/// Removes a temporary item that a job left behind.
+pub(crate) fn remove_temporary(path: &Path) -> Io<()> {
+    let (dir, name) = open_parent(path)?;
+    sys::remove_temporary_at(&dir, name)?;
+    sys::flush_dir(&dir)
+}
+
+/// After a rename that changes only the case, both paths lead to the item. The name in the folder
+/// tells whether it happened. `None` if the paths are not such a pair.
+pub(crate) fn find_result_of_case_change(from: &Path, to: &Path) -> Option<bool> {
+    if !sys::is_case_change(from, to) {
+        return None;
+    }
+    let (parent, name) = split_parent_and_name(to).ok()?;
+    Some(sys::list_names(parent).ok()?.iter().any(|found| found == name))
+}
+
+/// `report.pdf` becomes `report (2).pdf`. Works on the units that the system counts (bytes, or
+/// UTF-16 on Windows), and keeps the name within 255 of them after adding `reserve` more.
 pub fn numbered(name: &OsStr, number: u32, is_dir: bool, reserve: usize) -> OsString {
-    let bytes = name.as_bytes();
-    let mut cut = bytes.len();
-    if !is_dir && let Some(dot) = bytes.iter().rposition(|b| *b == b'.').filter(|dot| *dot > 0) {
+    let text = |text: &str| sys::name_to_units(OsStr::new(text));
+    let units = sys::name_to_units(name);
+    let is_dot = |unit: &Unit| *unit == Unit::from(b'.');
+    let mut cut = units.len();
+    if !is_dir && let Some(dot) = units.iter().rposition(is_dot).filter(|dot| *dot > 0) {
         cut = dot;
-        if bytes[..dot].ends_with(b".tar") && dot > 4 {
+        if units[..dot].ends_with(&text(".tar")) && dot > 4 {
             cut = dot - 4;
         }
     }
-    let (mut stem, mut ending) = bytes.split_at(cut);
+    let (mut stem, mut ending) = units.split_at(cut);
     if ending.len() > 64 {
-        (stem, ending) = (bytes, &[]);
+        (stem, ending) = (&units, &[]);
     }
-    let middle = if number < 2 { String::new() } else { format!(" ({number})") };
+    let middle = if number < 2 { Vec::new() } else { text(&format!(" ({number})")) };
     let room = 255 - reserve - ending.len() - middle.len();
     if stem.len() > room {
-        // Do not cut a UTF-8 character in half.
+        // Do not cut a character in half.
         let mut end = room;
-        while end > 0 && stem[end] & 0xC0 == 0x80 {
+        while end > 0 && sys::is_inside_character(stem[end]) {
             end -= 1;
         }
         stem = &stem[..end];
     }
-    OsString::from_vec([stem, middle.as_bytes(), ending].concat())
+    sys::units_to_name([stem, &middle, ending].concat())
 }
 
 /// The first free numbered name next to `path`.
 pub(crate) fn free_name(path: &Path, is_dir: bool) -> Io<PathBuf> {
     let (parent, name) = split_parent_and_name(path)?;
-    let dir = open_dir(parent)?;
+    let dir = sys::open_dir(parent)?;
     for number in 2..u32::MAX {
         let candidate = numbered(name, number, is_dir, 0);
-        if read_ident_at(&dir, &candidate) == Err(Errno::NOENT) {
+        if sys::read_ident_at(&dir, &candidate) == Err(Errno::NOENT) {
             return Ok(parent.join(candidate));
         }
     }
@@ -382,20 +307,9 @@ mod tests {
 
     #[test]
     fn long_names_stay_within_the_limit() {
-        let long = "ż".repeat(125) + ".txt";
+        let long = "ż".repeat(if cfg!(windows) { 250 } else { 125 }) + ".txt";
         let short = format_number(&long, false);
-        assert!(short.len() <= 255 && short.ends_with(" (2).txt"));
-    }
-
-    #[test]
-    fn both_ways_to_open_a_folder_refuse_links() {
-        let dir = tempfile::tempdir().expect("temp dir");
-        let root = dir.path().canonicalize().expect("path");
-        std::fs::create_dir(root.join("real")).expect("mkdir");
-        std::os::unix::fs::symlink("real", root.join("link")).expect("link");
-        for open in [open_dir, |p: &Path| walk_dir(p, FOLDER | OFlags::PATH)] {
-            assert!(open(&root.join("real")).is_ok());
-            assert!(open(&root.join("link")).is_err());
-        }
+        let length = sys::name_to_units(OsStr::new(&short)).len();
+        assert!(length <= 255 && short.ends_with(" (2).txt"));
     }
 }

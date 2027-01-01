@@ -28,15 +28,24 @@ struct Pen<'a, 'b> {
     /// The ones of the surface that is drawn now.
     colours: Colours,
     border: BorderType,
+    tick: &'static str,
     hits: Vec<(Rect, Hit)>,
 }
 
-pub fn draw(frame: &mut Frame, app: &mut App, exact: bool) {
-    let theme = Theme::new(app.options.dark, exact);
+/// What the terminal can show.
+pub struct Abilities {
+    /// Every colour, and not only the nearest of 256.
+    pub exact_colours: bool,
+    pub round_corners: bool,
+    /// The sign for a setting that is on.
+    pub tick: &'static str,
+}
+
+pub fn draw(frame: &mut Frame, app: &mut App, abilities: &Abilities) {
+    let theme = Theme::new(app.options.dark, abilities.exact_colours);
     let colours = theme.files;
-    // Simple terminals often have no round corners in their letters.
-    let border = if exact { BorderType::Rounded } else { BorderType::Plain };
-    let mut pen = Pen { frame, colours, border, hits: Vec::new() };
+    let border = if abilities.round_corners { BorderType::Rounded } else { BorderType::Plain };
+    let mut pen = Pen { frame, colours, border, tick: abilities.tick, hits: Vec::new() };
     let area = pen.frame.area();
     pen.frame
         .render_widget(Block::new().style(Style::new().bg(colours.chrome).fg(colours.ink)), area);

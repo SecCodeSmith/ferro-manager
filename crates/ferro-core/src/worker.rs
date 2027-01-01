@@ -2,13 +2,9 @@
 
 use std::collections::{HashMap, HashSet};
 use std::mem::{Discriminant, discriminant};
-use std::os::fd::OwnedFd;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::mpsc::Sender;
-
-use rustix::fs::{AtFlags, Mode, OFlags, fsync, mkdirat, openat, renameat, unlinkat};
-use rustix::io::Errno;
 
 use crate::copy::{self, Note};
 use crate::engine::{Config, Task};
@@ -17,6 +13,7 @@ use crate::fsx::{self, Ident, Kind, Probe, Renamed};
 use crate::job::{Answer, Cancelled, Event, ItemReport, Outcome, Question, Report, Shared};
 use crate::journal::{JobState, Journal, Op, StepState};
 use crate::plan::{Action, FileInfo, Item, JobKind, Status};
+use crate::sys::{self, Errno, Handle};
 use crate::trash;
 
 /// Why work on an item stopped.
@@ -334,6 +331,9 @@ impl Worker {
     /// Finds the name for an item, and asks if it is in use.
     fn choose_destination(&mut self, index: usize) -> Work<Destination> {
         let path = self.planned_target(index)?;
+        if sys::is_case_change(&self.items[index].source, &path) {
+            return Ok(Destination { path, overwrite: None });
+        }
         let Some(existing) = fsx::find_ident(&path)? else {
             return Ok(Destination { path, overwrite: None });
         };
@@ -362,7 +362,7 @@ impl Worker {
         match answer {
             Answer::KeepBoth => Ok(Way::Use(fsx::free_name(target, is_dir)?)),
             // The item in the way contains the source, so it must stay where it is.
-            Answer::Overwrite if source.starts_with(target) => Err(Reason::Exists.into()),
+            Answer::Overwrite if sys::is_at_or_below(&source, target) => Err(Reason::Exists.into()),
             Answer::Overwrite => Ok(Way::Overwrite(*existing)),
             _ if self.kind == JobKind::Undo => Err(Reason::Exists.into()),
             _ => Ok(Way::Skip),
@@ -399,7 +399,7 @@ impl Worker {
         });
         // A temporary name that existed before is not ours to remove.
         if result.is_err() && self.temp_made {
-            let _ = fsx::remove(&temp, false);
+            let _ = fsx::remove_temporary(&temp);
         }
         self.journal.set_step_state(step, StepState::Reversed);
         result
@@ -418,16 +418,15 @@ impl Worker {
                 (planned.mtime_s, planned.mtime_ns),
             )?;
             self.temp_made = true;
-            fsx::flush_dir(&to_dir)?;
-            return Ok(fsx::read_ident_at(&to_dir, temp_name)?);
+            sys::flush_dir(&to_dir)?;
+            return Ok(sys::read_ident_at(&to_dir, temp_name)?);
         }
 
-        let source = fsx::open_read(&from_dir, name)?;
-        if !planned.unchanged(&fsx::read_ident(&source)?) {
+        let source = sys::open_read(&from_dir, name)?;
+        if !planned.unchanged(&sys::read_ident(&source)?) {
             return Err(Reason::Changed.into());
         }
-        let flags = OFlags::CREATE | OFlags::EXCL | OFlags::RDWR | OFlags::CLOEXEC;
-        let file = openat(&to_dir, temp_name, flags, Mode::RUSR | Mode::WUSR)?;
+        let file = sys::create_file(&to_dir, temp_name)?;
         self.temp_made = true;
         self.probe.hit("temp.created", temp)?;
         let shared = Arc::clone(&self.shared);
@@ -443,19 +442,19 @@ impl Worker {
 
         // The name and the open file must both still be the planned item.
         let still_same = |ident: Ident| planned.unchanged(&ident);
-        if !still_same(fsx::read_ident(&source)?)
-            || !fsx::read_ident_at(&from_dir, name).is_ok_and(still_same)
+        if !still_same(sys::read_ident(&source)?)
+            || !sys::read_ident_at(&from_dir, name).is_ok_and(still_same)
         {
             return Err(Halt::Changed);
         }
         let moving = self.items[index].remove_source;
         let mut notes = copy::copy_details(&self.probe, temp, &source, &file, moving)?;
-        fsync(&file)?;
+        sys::flush(&file)?;
         self.probe.hit("temp.flushed", temp)?;
         if self.verify.unwrap_or(moving) {
             self.check_same_content(&source, &file, planned.size)?;
         }
-        let ident = fsx::read_ident(&file)?;
+        let ident = sys::read_ident(&file)?;
         if ident.size != planned.size {
             return Err(Reason::Checksum.into());
         }
@@ -465,7 +464,7 @@ impl Worker {
         Ok(ident)
     }
 
-    fn check_same_content(&self, source: &OwnedFd, copy: &OwnedFd, size: u64) -> Work<()> {
+    fn check_same_content(&self, source: &Handle, copy: &Handle, size: u64) -> Work<()> {
         let tick = || self.shared.wait_while_paused().map_err(Halt::from);
         match copy::has_same_content(source, copy, size, tick)? {
             true => Ok(()),
@@ -585,7 +584,7 @@ impl Worker {
     fn replace_permanently(&self, from: &Path, target: &Path) -> fsx::Io<Renamed> {
         let (old_dir, old) = fsx::open_parent(from)?;
         let (new_dir, new) = fsx::open_parent(target)?;
-        renameat(&old_dir, old, &new_dir, new)?;
+        sys::rename_over(&old_dir, old, &new_dir, new)?;
         fsx::flush_both_folders(&new_dir, &old_dir)?;
         Ok(Renamed::Done)
     }
@@ -648,12 +647,11 @@ impl Worker {
         )?;
         self.probe.hit("remove.intended", &path)?;
         let (dir, name) = fsx::open_parent(&path)?;
-        let flags = if ident.is_dir() { AtFlags::REMOVEDIR } else { AtFlags::empty() };
-        if let Err(e) = unlinkat(&dir, name, flags) {
+        if let Err(e) = sys::remove_at(&dir, name, ident.is_dir()) {
             self.journal.set_step_state(step, StepState::Reversed);
             return Err(e.into());
         }
-        fsx::flush_dir(dir)?;
+        sys::flush_dir(&dir)?;
         self.journal.set_step_state(step, StepState::Done);
         let _ = self.probe.hit("remove.done", &path);
         Ok(())
@@ -697,7 +695,7 @@ impl Worker {
         self.check_unchanged(index)?;
         // Without read permission the content is unknown, so an empty copy would be a lie.
         let (dir, name) = fsx::open_parent(&self.items[index].source)?;
-        fsx::open_read(dir, name)?;
+        sys::open_read(&dir, name)?;
         let mut target = match &self.items[index].placed {
             Some(placed) => placed.clone(),
             None => self.planned_target(index)?,
@@ -718,7 +716,7 @@ impl Worker {
     fn create_new_folder(&mut self, index: usize) -> Work<()> {
         let path = self.planned_target(index)?;
         if !self.created.contains(&index) {
-            self.create_folder(index, &path, Mode::RWXU | Mode::RWXG | Mode::RWXO)?;
+            self.create_folder(index, &path, false)?;
         }
         self.journal.set_final_path(index, &path);
         self.items[index].placed = Some(path);
@@ -726,17 +724,17 @@ impl Worker {
         Ok(())
     }
 
-    fn create_folder(&mut self, index: usize, path: &Path, mode: Mode) -> Work<()> {
+    fn create_folder(&mut self, index: usize, path: &Path, private: bool) -> Work<()> {
         let step =
             self.journal.store_intended_step(self.id, index, Op::Folder, path, None, None)?;
         self.probe.hit("folder.intended", path)?;
         let (dir, name) = fsx::open_parent(path)?;
-        if let Err(e) = mkdirat(&dir, name, mode) {
+        if let Err(e) = sys::make_dir(&dir, name, private) {
             self.journal.set_step_state(step, StepState::Reversed);
             return Err(e.into());
         }
-        fsx::flush_dir(&dir)?;
-        self.journal.set_created_folder(step, fsx::read_ident_at(&dir, name)?);
+        sys::flush_dir(&dir)?;
+        self.journal.set_created_folder(step, sys::read_ident_at(&dir, name)?);
         self.created.insert(index);
         let _ = self.probe.hit("folder.created", path);
         Ok(())
@@ -750,7 +748,7 @@ impl Worker {
     ) -> Work<()> {
         loop {
             match fsx::find_ident(target)? {
-                None => match self.create_folder(index, target, Mode::RWXU) {
+                None => match self.create_folder(index, target, true) {
                     // Another program was faster, so the name is looked at again.
                     Err(Halt::Item(Reason::Exists)) => {}
                     other => return other,
@@ -795,9 +793,9 @@ impl Worker {
         let (ident, moving) = (item.ident, item.remove_source);
         if let (true, Some(placed)) = (self.created.contains(&index), item.placed.clone()) {
             let (from_dir, name) = fsx::open_parent(&item.source)?;
-            let source = fsx::open_read(from_dir, name)?;
+            let source = sys::open_read(&from_dir, name)?;
             let (to_dir, name) = fsx::open_parent(&placed)?;
-            let target = fsx::open_read(to_dir, name)?;
+            let target = sys::open_folder_to_change(&to_dir, name)?;
             if self.kind != JobKind::Undo || moving {
                 let notes = copy::copy_details(&self.probe, &placed, &source, &target, moving)?;
                 self.notes.entry(index).or_default().extend(notes);
@@ -805,7 +803,7 @@ impl Worker {
             if self.kind == JobKind::Undo {
                 copy::set_folder_details(&target, ident.mode, (ident.mtime_s, ident.mtime_ns));
             }
-            fsx::flush_dir(&target)?;
+            sys::flush_folder(&target)?;
         }
         if moving {
             self.remove_source(index)?;

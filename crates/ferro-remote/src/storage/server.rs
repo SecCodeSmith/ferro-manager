@@ -1,5 +1,6 @@
 //! Files on a server, over SFTP.
 
+use std::ffi::OsStr;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -9,6 +10,7 @@ use ssh2::{OpenFlags, OpenType, RenameFlags};
 
 use super::{FileReader, FileWriter, Info, SourceStorage, Storage, TargetStorage};
 use crate::connection::{Connection, make_attributes};
+use crate::sys::{tidy_server_path, to_server};
 
 pub(crate) struct ServerStorage(pub(crate) Arc<Connection>);
 
@@ -26,7 +28,7 @@ impl ServerStorage {
     /// Empties an existing file for new content. Its owner and permissions stay.
     pub(crate) fn open_for_rewriting(&self, path: &Path) -> Result<Box<dyn FileWriter>, Reason> {
         let flags = OpenFlags::WRITE | OpenFlags::TRUNCATE;
-        let file = self.0.sftp()?.open_mode(path, flags, 0, OpenType::File);
+        let file = self.0.sftp()?.open_mode(&to_server(path)?, flags, 0, OpenType::File);
         Ok(self.keep_open(file.map_err(|e| self.0.explain_error(&e))?))
     }
 
@@ -48,16 +50,20 @@ impl Storage for ServerStorage {
     fn read_info(&self, path: &Path) -> Result<Option<Info>, Reason> {
         self.0.read_info(path)
     }
+
+    fn join(&self, folder: &Path, name: &OsStr) -> PathBuf {
+        tidy_server_path(folder.join(name))
+    }
 }
 
 impl SourceStorage for ServerStorage {
     fn list_folder(&self, path: &Path) -> Result<Vec<(PathBuf, Info)>, Reason> {
         let items = self.0.list_folder(path)?.into_iter();
-        Ok(items.map(|item| (path.join(&item.name), (item.info, item.mode))).collect())
+        Ok(items.map(|item| (self.join(path, &item.name), (item.info, item.mode))).collect())
     }
 
     fn open_file(&self, path: &Path) -> Result<Box<dyn FileReader>, Reason> {
-        let file = self.0.sftp()?.open(path).map_err(|e| self.0.explain_error(&e))?;
+        let file = self.0.sftp()?.open(&to_server(path)?).map_err(|e| self.0.explain_error(&e))?;
         Ok(self.keep_open(file))
     }
 }
@@ -65,12 +71,12 @@ impl SourceStorage for ServerStorage {
 impl TargetStorage for ServerStorage {
     fn create_file(&self, path: &Path) -> Result<Box<dyn FileWriter>, Reason> {
         let flags = OpenFlags::WRITE | OpenFlags::CREATE | OpenFlags::EXCLUSIVE;
-        let file = self.0.sftp()?.open_mode(path, flags, 0o600, OpenType::File);
+        let file = self.0.sftp()?.open_mode(&to_server(path)?, flags, 0o600, OpenType::File);
         Ok(self.keep_open(file.map_err(|e| self.0.explain_error(&e))?))
     }
 
     fn create_folder(&self, path: &Path, mode: u32) -> Result<(), Reason> {
-        let result = self.0.sftp()?.mkdir(path, (mode | 0o700) as i32);
+        let result = self.0.sftp()?.mkdir(&to_server(path)?, (mode | 0o700) as i32);
         result.map_err(|e| self.explain_failure(path, &e))
     }
 
@@ -80,16 +86,20 @@ impl TargetStorage for ServerStorage {
         if self.read_info(target)?.is_some() {
             return Err(Reason::Exists);
         }
-        let result = self.0.sftp()?.rename(part, target, Some(RenameFlags::empty()));
+        let result = self.0.sftp()?.rename(
+            &to_server(part)?,
+            &to_server(target)?,
+            Some(RenameFlags::empty()),
+        );
         result.map_err(|e| self.explain_failure(target, &e))
     }
 
     fn remove_file(&self, path: &Path) -> Result<(), Reason> {
-        self.0.sftp()?.unlink(path).map_err(|e| self.0.explain_error(&e))
+        self.0.sftp()?.unlink(&to_server(path)?).map_err(|e| self.0.explain_error(&e))
     }
 
     fn remove_folder(&self, path: &Path) -> Result<(), Reason> {
-        self.0.sftp()?.rmdir(path).map_err(|e| match self.0.explain_error(&e) {
+        self.0.sftp()?.rmdir(&to_server(path)?).map_err(|e| match self.0.explain_error(&e) {
             // Most servers say only "failure".
             Reason::System(_) if self.list_folder(path).is_ok_and(|items| !items.is_empty()) => {
                 Reason::NotEmpty
@@ -104,8 +114,8 @@ impl TargetStorage for ServerStorage {
     }
 
     fn apply_info(&self, path: &Path, (info, mode): &Info) {
-        if let Ok(sftp) = self.0.sftp() {
-            let _ = sftp.setstat(path, make_attributes(Some(*mode), Some(info.modified)));
+        if let (Ok(sftp), Ok(path)) = (self.0.sftp(), to_server(path)) {
+            let _ = sftp.setstat(&path, make_attributes(Some(*mode), Some(info.modified)));
         }
     }
 }

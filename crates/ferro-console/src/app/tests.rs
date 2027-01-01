@@ -1,15 +1,18 @@
 #![allow(clippy::unwrap_used)]
 
 use std::fs;
+use std::path::MAIN_SEPARATOR;
 
 use ferro_core::{Config, Probe};
 use ratatui::Terminal;
 use ratatui::backend::TestBackend;
 use tempfile::TempDir;
 
-use super::folders::parse_mounts;
 use super::*;
+use crate::draw::Abilities;
 use crate::server::Server;
+
+const ABILITIES: Abilities = Abilities { exact_colours: true, round_corners: true, tick: "✓" };
 
 /// The app with two folders, without a real terminal.
 struct Test {
@@ -30,7 +33,7 @@ fn engine(root: &Path) -> Engine {
 impl Test {
     fn new() -> Self {
         let dir = TempDir::new().unwrap();
-        let root = fs::canonicalize(dir.path()).unwrap();
+        let root = crate::sys::find_folder(dir.path()).unwrap();
         for folder in ["from", "to", "from/photos"] {
             fs::create_dir(root.join(folder)).unwrap();
         }
@@ -83,7 +86,7 @@ impl Test {
 
     fn screen_of(&mut self, width: u16, height: u16) -> Vec<String> {
         let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
-        terminal.draw(|frame| crate::draw::draw(frame, &mut self.app, true)).unwrap();
+        terminal.draw(|frame| crate::draw::draw(frame, &mut self.app, &ABILITIES)).unwrap();
         let buffer = terminal.backend().buffer();
         let line = |y| (0..width).map(|x| buffer[(x, y)].symbol()).collect::<String>();
         (0..height).map(line).collect()
@@ -99,6 +102,13 @@ impl Test {
 
     fn read(&self, path: &str) -> String {
         fs::read_to_string(self.root.join(path)).unwrap_or_else(|_| "missing".into())
+    }
+
+    /// Reads an item in the trash by its earlier path. Windows gives the items other names there.
+    fn read_trash(&self, path: &str) -> String {
+        let (path, entries) = (self.root.join(path), self.app.engine.trash(&[]));
+        let entry = entries.into_iter().find(|entry| entry.original == path);
+        entry.map_or("missing".into(), |entry| fs::read_to_string(entry.stored).unwrap())
     }
 }
 
@@ -127,14 +137,14 @@ fn conflict() {
     test.keys(&[KeyCode::F(5)]);
     assert_eq!(test.title(), "to already has a.txt");
     let screen = test.screen();
-    for text in ["Already there", "New", "Keep both", "Replace, old to trash", "larger"] {
+    for text in ["Already there", "New", "Keep both", ask::REPLACE, "larger"] {
         assert!(screen.contains(text), "{text}\n{screen}");
     }
     test.keys(&[KeyCode::Esc]);
     assert_eq!(test.read("to/a.txt"), "old");
     test.keys(&[KeyCode::F(5), KeyCode::Enter]);
     assert_eq!(
-        (test.read("to/a.txt"), test.read("Trash/files/a.txt")),
+        (test.read("to/a.txt"), test.read_trash("to/a.txt")),
         ("new a".into(), "old".into())
     );
 }
@@ -169,10 +179,10 @@ fn delete() {
     test.press(KeyCode::F(8), KeyModifiers::SHIFT);
     test.keys(&[KeyCode::Right, KeyCode::Right, KeyCode::Enter]);
     assert!(!test.root.join("from/a.txt").exists());
-    assert!(!test.root.join("Trash/files/a.txt").exists());
+    assert_eq!(test.read_trash("from/a.txt"), "missing");
     test.on("b.txt");
     test.keys(&[KeyCode::F(8)]);
-    assert!(test.root.join("Trash/files/b.txt").exists());
+    assert_eq!(test.read_trash("from/b.txt"), "b");
 }
 
 /// Scenario: Menus with letters
@@ -262,6 +272,7 @@ fn paste() {
 }
 
 /// Scenario: Names with control characters
+#[cfg(unix)] // Windows allows no such names.
 #[test]
 fn control_characters() {
     let mut test = Test::new();
@@ -300,7 +311,7 @@ fn sizes() {
     }
     // In the usual size, every button of the longest question can be seen.
     let screen = test.screen_of(80, 24).join("\n");
-    assert!(screen.contains("Skip") && screen.contains("Replace, old to trash"), "{screen}");
+    assert!(screen.contains("Skip") && screen.contains(ask::REPLACE), "{screen}");
 }
 
 /// Scenario: Order of the screen
@@ -311,7 +322,8 @@ fn order() {
     test.app.panels[0].toggle_pick(1);
     let lines = test.screen_of(110, 32);
     assert!(lines[0].contains("Left      Actions") && lines[0].ends_with(" F9 "), "{}", lines[0]);
-    assert!(lines[1].contains("/from ") && lines[1].contains("/to "));
+    let [from, to] = ["from", "to"].map(|name| format!("{MAIN_SEPARATOR}{name} "));
+    assert!(lines[1].contains(&from) && lines[1].contains(&to));
     let row = lines.iter().find(|line| line.contains("photos")).unwrap();
     assert!(row.contains("●/photos") && row.contains("│  Folder│"), "{row}");
     // The whole name of the item with the cursor, below the list.
@@ -386,11 +398,12 @@ fn mouse() {
     assert_eq!(test.title(), "History");
 }
 
+#[cfg(unix)]
 #[test]
 fn mounted_disks() {
     let text = "36 35 98:0 / / rw - ext4 /dev/sda1 rw\n\
                 40 35 98:0 / /media/anna/USB\\040stick rw - vfat /dev/sdb1 rw\n";
-    assert_eq!(parse_mounts(text), [PathBuf::from("/media/anna/USB stick")]);
+    assert_eq!(crate::sys::parse_mounts(text), [PathBuf::from("/media/anna/USB stick")]);
 }
 
 /// Scenario: Changing a key in the window
@@ -489,8 +502,9 @@ fn view_and_edit() {
     test.press(KeyCode::Char('r'), KeyModifiers::CONTROL);
     test.on("a b.txt");
     test.app.show_file(Some("my-viewer -x".into()), "");
-    let (folder, file) = (test.root.join("from"), test.root.join("from/a b.txt"));
-    let line = format!("my-viewer -x '{}'", file.display());
+    let (folder, file) = (test.root.join("from"), test.root.join("from").join("a b.txt"));
+    let quote = if cfg!(windows) { '"' } else { '\'' };
+    let line = format!("my-viewer -x {quote}{}{quote}", file.display());
     assert_eq!(test.app.take_terminal_work(), Some(Outside::Run(line, folder)));
     test.app.show_file(None, "nothing found");
     assert_eq!(test.app.note(), Some("nothing found"));
@@ -515,10 +529,18 @@ fn run_editor(test: &mut Test) {
     let Some(Outside::Run(line, folder)) = test.app.take_terminal_work() else {
         panic!("no editor: {} {:?}", test.title(), test.app.note())
     };
-    let status = std::process::Command::new("sh").args(["-c", &line]).current_dir(folder).status();
-    assert!(status.unwrap().success());
+    let status = shell::build_command(&line, &folder).unwrap().status().unwrap();
+    assert!(status.success(), "{line}: {status}");
     test.app.handle_command_end(None);
     test.settle();
+}
+
+/// An editor that replaces this text, or the whole file on Windows.
+fn replacing(old: &str, new: &str) -> String {
+    match cfg!(windows) {
+        true => format!("cmd /c exit 0 | set /p x={new}>"),
+        false => format!("sed -i s/{old}/{new}/"),
+    }
 }
 
 /// Scenario: Rename on a server
@@ -539,14 +561,14 @@ fn names_on_server() {
     test.keys(&[KeyCode::Enter]);
     assert_eq!(test.app.note(), Some("Renamed a.conf to b.conf on Test."));
     assert_eq!(fs::read_to_string(server.path("home/b.conf")).unwrap(), "old");
-    assert_eq!(test.app.active_panel().selected(), [server.path("home/b.conf")]);
+    assert_eq!(test.app.active_panel().selected(), [server.there("home/b.conf")]);
 
     test.keys(&[KeyCode::F(7)]);
     test.type_text("My work");
     test.keys(&[KeyCode::Enter]);
     assert_eq!(test.app.note(), Some("Created the folder My work on Test."));
     assert!(server.path("home/My work").is_dir());
-    assert_eq!(test.app.active_panel().selected(), [server.path("home/My work")]);
+    assert_eq!(test.app.active_panel().selected(), [server.there("home/My work")]);
 }
 
 /// Scenario: View a file on a server
@@ -562,17 +584,17 @@ fn edit_on_server() {
         test.app.show_file(Some(program.into()), "");
         test.settle();
     };
-    open(&mut test, "grep -q old");
+    open(&mut test, if cfg!(windows) { "findstr old" } else { "grep -q old" });
     run_editor(&mut test);
     assert_eq!(copies(&test), 0);
 
-    open(&mut test, "sed -i s/old/new/");
+    open(&mut test, &replacing("old", "new"));
     run_editor(&mut test);
     assert_eq!(test.app.note(), Some("Saved a.conf on Test."));
     assert_eq!(fs::read_to_string(server.path("home/a.conf")).unwrap(), "new");
     assert_eq!(copies(&test), 0);
 
-    open(&mut test, "sed -i s/new/mine/");
+    open(&mut test, &replacing("new", "mine"));
     fs::write(server.path("home/a.conf"), "from somebody else").unwrap();
     run_editor(&mut test);
     assert_eq!(test.title(), "a.conf was changed on Test meanwhile");
@@ -598,7 +620,7 @@ fn edit_on_server() {
 fn lost_while_editing() {
     let (mut test, server) = on_server();
     test.on("a.conf");
-    test.app.show_file(Some("sed -i s/old/mine/".into()), "");
+    test.app.show_file(Some(replacing("old", "mine")), "");
     test.settle();
     test.app.connections[0].close();
     run_editor(&mut test);
@@ -639,4 +661,25 @@ fn move_and_delete_on_server() {
     test.keys(&[KeyCode::F(8), KeyCode::Tab, KeyCode::Enter]);
     assert!(!server.path("home/folder").exists());
     assert_eq!(test.app.note(), Some("Deleted folder permanently."));
+}
+
+/// Above `C:\` there are the other disks.
+#[cfg(windows)]
+#[test]
+fn disks_above() {
+    let mut test = Test::new();
+    test.app.active_panel().open_path("C:\\".into());
+    test.settle();
+    let panel = test.app.active_panel();
+    assert!(panel.has_up() && panel.entry(0).is_none());
+    assert!(test.screen().contains("Other disks"));
+    for key in [KeyCode::Enter, KeyCode::Backspace] {
+        test.keys(&[key]);
+        assert_eq!(test.title(), "Places");
+        assert!(test.screen().contains("C:"));
+        test.keys(&[KeyCode::Esc]);
+    }
+    test.type_text("c:");
+    test.keys(&[KeyCode::Enter]);
+    assert_eq!(test.app.panels[0].place.path.as_os_str(), "C:\\");
 }

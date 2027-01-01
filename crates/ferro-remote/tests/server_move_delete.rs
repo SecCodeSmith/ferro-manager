@@ -4,14 +4,16 @@
 mod common;
 
 use std::collections::BTreeMap;
-use std::fs::{self, Permissions};
-use std::os::unix::fs::{MetadataExt, PermissionsExt, symlink};
+use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::Arc;
 use std::time::Duration;
 
-use common::{Server, run, text};
+use common::{
+    HAS_LINKS, Server, has_linux_server, number, run, set_mode, succeeds, symlink, text,
+    there as remote, user,
+};
 use ferro_core::{Answer, Event, Outcome, Phase, Reason, Report, Status};
 use ferro_remote::{Connection, Login, Place, Profile, Removal, Transfer, connect};
 
@@ -66,9 +68,10 @@ fn make_trip(folder: &Path) -> PathBuf {
     trip
 }
 
+/// The connection, a folder here and the home folder there.
 fn places(server: &Server) -> (Arc<Connection>, Place, Place) {
     let connection = server.open();
-    let there = Place::on(&connection, server.path("home"));
+    let there = Place::on(&connection, server.there("home"));
     (connection, Place::local(server.path("local")), there)
 }
 
@@ -81,14 +84,15 @@ fn start(from: &Place, source: PathBuf, to: &Place) -> Transfer {
 fn there_and_back() {
     let server = Server::start();
     let (_connection, here, there) = places(&server);
+    let home = server.path("home");
     let trip = make_trip(&here.path);
     let before = tree(&here.path);
     let report = finish(&start(&here, trip, &there), None);
     assert_eq!((report.done(), report.items.len()), (5, 5), "{report:?}");
-    assert_eq!((tree(&here.path), tree(&there.path)), (BTreeMap::new(), before.clone()));
+    assert_eq!((tree(&here.path), tree(&home)), (BTreeMap::new(), before.clone()));
     let report = finish(&start(&there, there.path.join("trip"), &here), None);
     assert_eq!(report.done(), 5, "{report:?}");
-    assert_eq!((tree(&here.path), tree(&there.path)), (before, BTreeMap::new()));
+    assert_eq!((tree(&here.path), tree(&home)), (before, BTreeMap::new()));
 }
 
 /// Scenario: Move on the same server
@@ -96,15 +100,19 @@ fn there_and_back() {
 fn on_server() {
     let server = Server::start();
     let (_connection, _, there) = places(&server);
-    let trip = make_trip(&there.path);
-    symlink("/nowhere", trip.join("link")).unwrap();
-    let number = trip.join("big").metadata().unwrap().ino();
+    let home = server.path("home");
+    let trip = make_trip(&home);
+    if HAS_LINKS {
+        symlink("/nowhere", trip.join("link")).unwrap();
+    }
+    let before = number(&trip.join("big"));
     let other = there.with_path(there.path.join("other"));
-    fs::create_dir(&other.path).unwrap();
-    let report = finish(&start(&there, trip.clone(), &other), None);
+    let other_folder = home.join("other");
+    fs::create_dir(&other_folder).unwrap();
+    let report = finish(&start(&there, remote(&trip), &other), None);
     assert_eq!((report.done(), report.items.len()), (1, 1));
     // The same file, so nothing was copied.
-    assert_eq!(other.path.join("trip/big").metadata().unwrap().ino(), number);
+    assert_eq!(number(&other_folder.join("trip/big")), before);
     assert!(!trip.exists());
 
     // A folder with this name is there already: the content is merged.
@@ -112,13 +120,18 @@ fn on_server() {
     fs::write(trip.join("big"), "small").unwrap();
     let report = finish(&start(&other, other.path.join("trip"), &there), Some(Answer::KeepBoth));
     assert_eq!((report.failed(), report.skipped()), (0, 0), "{report:?}");
-    assert_eq!(tree(&other.path), BTreeMap::new());
+    assert_eq!(tree(&other_folder), BTreeMap::new());
     let found = tree(&trip);
     assert_eq!(found[Path::new("big")], Some(Content(b"small".to_vec())));
     assert_eq!(found[Path::new("big (2)")], Some(Content(vec![7; 900_000])));
-    assert_eq!(trip.join("big (2)").metadata().unwrap().ino(), number);
-    assert!(trip.join("link").is_symlink());
-    assert_eq!(found.len(), 6);
+    assert_eq!(number(&trip.join("big (2)")), before);
+    assert_eq!(trip.join("link").is_symlink(), HAS_LINKS);
+    assert_eq!(found.len(), if HAS_LINKS { 6 } else { 5 });
+}
+
+/// The number of the disk that a folder is on.
+fn disk_of(folder: &Path) -> String {
+    run("stat", &["-c", "%d", &text(folder)])
 }
 
 /// Scenario: Move to another disk of the server
@@ -126,19 +139,16 @@ fn on_server() {
 fn other_disk() {
     let server = Server::start();
     let (_connection, _, there) = places(&server);
+    let home = server.path("home");
     let disk = match tempfile::tempdir_in("/dev/shm") {
-        Ok(disk)
-            if disk.path().metadata().unwrap().dev() != there.path.metadata().unwrap().dev() =>
-        {
-            disk
-        }
+        Ok(disk) if disk_of(disk.path()) != disk_of(&home) => disk,
         _ => return eprintln!("left out: there is no second file system"),
     };
-    let trip = make_trip(&there.path);
-    let before = tree(&there.path);
-    let report = finish(&start(&there, trip, &there.with_path(disk.path())), None);
+    let trip = make_trip(&home);
+    let before = tree(&home);
+    let report = finish(&start(&there, remote(&trip), &there.with_path(remote(disk.path()))), None);
     assert_eq!(report.done(), 5, "{report:?}");
-    assert_eq!((tree(&there.path), tree(disk.path())), (BTreeMap::new(), before));
+    assert_eq!((tree(&home), tree(disk.path())), (BTreeMap::new(), before));
 }
 
 /// Scenario: Name is in use where an item moves to
@@ -146,25 +156,27 @@ fn other_disk() {
 fn name_in_use() {
     let server = Server::start();
     let (_connection, here, there) = places(&server);
+    let home = server.path("home");
     for same_machine in [false, true] {
-        let from = if same_machine { there.with_path(server.path("from")) } else { here.clone() };
+        let from = if same_machine { there.with_path(server.there("from")) } else { here.clone() };
+        let folder = server.path(if same_machine { "from" } else { "local" });
         for (answer, expected, stays) in [
             (Answer::Skip, "old", true),
             (Answer::ReplacePermanently, "new", false),
             (Answer::KeepBoth, "old", false),
         ] {
-            for folder in [&from.path, &there.path] {
+            for folder in [&folder, &home] {
                 let _ = fs::remove_dir_all(folder);
                 fs::create_dir_all(folder.join("trip")).unwrap();
             }
-            fs::write(from.path.join("trip/a"), "new").unwrap();
-            fs::write(there.path.join("trip/a"), "old").unwrap();
+            fs::write(folder.join("trip/a"), "new").unwrap();
+            fs::write(home.join("trip/a"), "old").unwrap();
             let report = finish(&start(&from, from.path.join("trip"), &there), Some(answer));
             assert_eq!(report.failed(), 0);
-            assert_eq!(from.path.join("trip/a").exists(), stays);
+            assert_eq!(folder.join("trip/a").exists(), stays);
             // A folder that still has something in it stays as well.
-            assert_eq!(from.path.join("trip").exists(), stays);
-            let found = tree(&there.path.join("trip"));
+            assert_eq!(folder.join("trip").exists(), stays);
+            let found = tree(&home.join("trip"));
             assert_eq!(found[Path::new("a")], Some(Content(expected.into())));
             assert_eq!(found.len(), if answer == Answer::KeepBoth { 2 } else { 1 });
         }
@@ -176,26 +188,32 @@ fn name_in_use() {
 fn onto_itself() {
     let server = Server::start();
     let (_connection, _, there) = places(&server);
+    let home = server.path("home");
     // The server is this computer, and Ferro cannot know that.
-    let here = Place::local(&there.path);
-    let trip = make_trip(&there.path);
-    let file = there.path.join("file");
+    let here = Place::local(&home);
+    let trip = make_trip(&home);
+    let file = home.join("file");
     fs::write(&file, "x").unwrap();
-    let before = tree(&there.path);
+    let before = tree(&home);
     for (from, to) in [(&here, &there), (&there, &here)] {
         for source in [&file, &trip] {
-            let move_it = start(from, source.clone(), to);
+            let source = if from.is_local() { source.clone() } else { remote(source) };
+            let move_it = start(from, source, to);
             let report = finish(&move_it, Some(Answer::ReplacePermanently));
-            assert_eq!(tree(&there.path), before, "{report:?}");
+            assert_eq!(tree(&home), before, "{report:?}");
             assert!(report.failed() > 0);
         }
     }
     // Two paths to one folder on the same connection.
-    symlink(&there.path, server.path("link")).unwrap();
-    let link = there.with_path(server.path("link"));
+    if !HAS_LINKS {
+        return eprintln!("left out: there are no links");
+    }
+    symlink(&home, server.path("link")).unwrap();
+    let link = there.with_path(server.there("link"));
     for source in [file, trip] {
-        let report = finish(&start(&there, source, &link), Some(Answer::ReplacePermanently));
-        let after = tree(&there.path);
+        let report =
+            finish(&start(&there, remote(&source), &link), Some(Answer::ReplacePermanently));
+        let after = tree(&home);
         assert_eq!(after, before, "{report:?}");
     }
 }
@@ -205,6 +223,7 @@ fn onto_itself() {
 fn protected_original() {
     let server = Server::start();
     let (_connection, here, there) = places(&server);
+    let home = server.path("home");
     let trip = make_trip(&here.path);
     let before = tree(&here.path);
     if !protect(&trip, true) {
@@ -215,20 +234,22 @@ fn protected_original() {
     let big = report.items.iter().find(|item| item.source == trip.join("big")).unwrap();
     assert_eq!(big.status, Status::Failed);
     assert!(big.reason.as_ref().unwrap().to_string().contains("the original stays"));
-    assert!(trip.join("big").exists() && there.path.join("trip/big").exists());
+    assert!(trip.join("big").exists() && home.join("trip/big").exists());
     // What could move did move, and nothing is lost.
     for name in before.keys() {
-        assert!(here.path.join(name).exists() || there.path.join(name).exists());
+        assert!(here.path.join(name).exists() || home.join(name).exists());
     }
 }
 
 /// Permissions do not stop root, but a mark does.
 fn protect(folder: &Path, on: bool) -> bool {
-    if folder.metadata().unwrap().uid() == 0 {
-        let mark = if on { "+i" } else { "-i" };
-        return Command::new("chattr").arg(mark).arg(folder).status().unwrap().success();
+    if !has_linux_server() {
+        return false;
     }
-    fs::set_permissions(folder, Permissions::from_mode(if on { 0o555 } else { 0o755 })).unwrap();
+    if user() == "root" {
+        return succeeds("chattr", &[if on { "+i" } else { "-i" }, &text(folder)]);
+    }
+    set_mode(folder, if on { 0o555 } else { 0o755 });
     true
 }
 
@@ -237,6 +258,7 @@ fn protect(folder: &Path, on: bool) -> bool {
 fn cancel() {
     let server = Server::start();
     let (_connection, here, there) = places(&server);
+    let home = server.path("home");
     let many = here.path.join("many");
     fs::create_dir(&many).unwrap();
     for number in 0..40 {
@@ -252,7 +274,7 @@ fn cancel() {
         (report.outcome.clone(), transfer.progress().phase),
         (Outcome::Cancelled, Phase::Ended)
     );
-    let (left, moved) = (tree(&many), tree(&there.path.join("many")));
+    let (left, moved) = (tree(&many), tree(&home.join("many")));
     assert!(!left.is_empty() && !moved.is_empty());
     assert_eq!(left.len() + moved.len(), 40, "every file is in one place");
 }
@@ -265,13 +287,13 @@ fn killed_child() {
         name: "x".into(),
         host: "127.0.0.1".into(),
         port: std::env::var("FERRO_TEST_PORT").unwrap().parse().unwrap(),
-        user: run("id", &["-un"]).trim().to_string(),
+        user: user(),
         folder: String::new(),
         login: Login::Key(root.join("ssh/id_test")),
     };
     let connection = connect(&profile, &root.join("ssh")).unwrap().login("").unwrap();
     let (here, there) =
-        (Place::local(root.join("local")), Place::on(&connection, root.join("home")));
+        (Place::local(root.join("local")), Place::on(&connection, remote(&root.join("home"))));
     let back = std::env::var_os("FERRO_TEST_BACK").is_some();
     let (from, to) = if back { (there, here) } else { (here, there) };
     let transfer = Transfer::start_move(&from, vec![from.path.join("many")], &to, None).unwrap();
@@ -340,22 +362,29 @@ fn killed() {
 fn delete() {
     let server = Server::start();
     let (connection, _, there) = places(&server);
-    let trip = make_trip(&there.path);
+    let home = server.path("home");
+    let trip = make_trip(&home);
     fs::create_dir(server.path("outside")).unwrap();
     fs::write(server.path("outside/keep"), "keep").unwrap();
-    symlink(server.path("outside"), trip.join("link")).unwrap();
-    symlink(server.path("outside"), there.path.join("top")).unwrap();
-    run("mkfifo", &[&text(&trip.join("pipe"))]);
-    fs::write(there.path.join("other"), "x").unwrap();
-    let removal = Removal::plan(&there, &[trip.clone(), there.path.join("top")]).unwrap();
+    if HAS_LINKS {
+        symlink(server.path("outside"), trip.join("link")).unwrap();
+        symlink(server.path("outside"), home.join("top")).unwrap();
+        run("mkfifo", &[&text(&trip.join("pipe"))]);
+    } else {
+        for name in ["trip/link", "trip/pipe", "top"] {
+            fs::write(home.join(name), "x").unwrap();
+        }
+    }
+    fs::write(home.join("other"), "x").unwrap();
+    let removal = Removal::plan(&there, &[remote(&trip), there.path.join("top")]).unwrap();
     assert_eq!(removal.item_count(), 8);
-    assert!(removal.is_folder(&trip) && !removal.is_folder(&there.path.join("top")));
-    assert_eq!(tree(&there.path).len(), 9, "planning changes nothing");
+    assert!(removal.is_folder(&remote(&trip)) && !removal.is_folder(&there.path.join("top")));
+    assert_eq!(tree(&home).len(), 9, "planning changes nothing");
     let report = finish(&removal.start(), None);
     assert_eq!((report.done(), report.outcome), (8, Outcome::Finished));
-    assert_eq!(tree(&there.path).len(), 1);
+    assert_eq!(tree(&home).len(), 1);
     assert_eq!(fs::read(server.path("outside/keep")).unwrap(), b"keep");
-    assert!(Removal::plan(&there, &[trip]).is_err());
+    assert!(Removal::plan(&there, &[remote(&trip)]).is_err());
     connection.close();
     assert!(Removal::plan(&there, &[there.path.join("other")]).is_err());
 }
@@ -366,8 +395,9 @@ fn delete() {
 fn delete_partly() {
     let server = Server::start();
     let (_connection, _, there) = places(&server);
-    let trip = make_trip(&there.path);
-    let removal = Removal::plan(&there, std::slice::from_ref(&trip)).unwrap();
+    let home = server.path("home");
+    let trip = make_trip(&home);
+    let removal = Removal::plan(&there, &[remote(&trip)]).unwrap();
     fs::write(trip.join("day 1/new"), "new").unwrap();
     let report = finish(&removal.start(), None);
     assert_eq!((report.done(), report.skipped(), report.failed()), (3, 2, 0), "{report:?}");
@@ -377,13 +407,13 @@ fn delete_partly() {
     if !protect(&trip.join("day 1"), true) {
         return eprintln!("left out: this file system cannot protect a folder from root");
     }
-    let report = finish(&Removal::plan(&there, std::slice::from_ref(&trip)).unwrap().start(), None);
+    let report = finish(&Removal::plan(&there, &[remote(&trip)]).unwrap().start(), None);
     protect(&trip.join("day 1"), false);
     assert_eq!((report.done(), report.skipped(), report.failed()), (0, 2, 1));
     let failed = report.items.iter().find(|item| item.status == Status::Failed).unwrap();
     assert_eq!(
         (&failed.source, &failed.reason),
-        (&trip.join("day 1/new"), &Some(Reason::Permission))
+        (&remote(&trip).join("day 1/new"), &Some(Reason::Permission))
     );
 }
 
@@ -392,10 +422,11 @@ fn delete_partly() {
 fn cancel_delete() {
     let server = Server::start();
     let (_connection, _, there) = places(&server);
-    let many = there.path.join("many");
+    let home = server.path("home");
+    let many = home.join("many");
     fs::create_dir(&many).unwrap();
     (0..2000).for_each(|number| fs::write(many.join(number.to_string()), "").unwrap());
-    let transfer = Removal::plan(&there, std::slice::from_ref(&many)).unwrap().start();
+    let transfer = Removal::plan(&there, &[remote(&many)]).unwrap().start();
     transfer.cancel();
     let report = finish(&transfer, None);
     assert_eq!(report.outcome, Outcome::Cancelled);

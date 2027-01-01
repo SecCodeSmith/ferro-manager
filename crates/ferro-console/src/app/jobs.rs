@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 use std::time::Instant;
 
-use ferro_common::ask::{self, Look, Reply};
+use ferro_common::ask::{self, Look, MOVE_TO_TRASH, Reply, TRASH};
 use ferro_common::format;
 use ferro_common::work::{About, Meter, RunningJob, ServerJob, find_target};
 use ferro_core::{
@@ -68,9 +68,9 @@ impl App {
             return self.request_server_delete(place, paths);
         }
         if !paths.is_empty() {
-            let title = format!("Move {} to trash?", names(&paths));
+            let title = format!("Move {} to {TRASH}?", names(&paths));
             let ask = self.options.confirm_trash;
-            self.confirm_then(ask, &title, "Move to trash", move |app| {
+            self.confirm_then(ask, &title, MOVE_TO_TRASH, move |app| {
                 app.plan_job(Request::Trash(paths.clone()), paths.clone());
             });
         }
@@ -166,7 +166,7 @@ impl App {
         let word = format!("Delete {}", format::items(count));
         let dialog = dialog
             .close("Cancel", Look::Plain)
-            .button("Move to trash", Look::Plain, move |app, _| {
+            .button(MOVE_TO_TRASH, Look::Plain, move |app, _| {
                 app.plan_job(Request::Trash(sources.clone()), sources.clone());
             })
             .button(&word, Look::Danger, move |app, _| {

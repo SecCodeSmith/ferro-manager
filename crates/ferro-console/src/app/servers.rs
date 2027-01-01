@@ -12,14 +12,10 @@ use ferro_remote::{
 use super::App;
 use crate::dialog::{Dialog, names};
 use crate::panel::Panel;
+use crate::sys::read_user_name;
 
 pub(super) fn words(error: &Error) -> String {
     format::sentence(&error.to_string())
-}
-
-/// The name of the person on this computer.
-pub(super) fn user() -> String {
-    std::env::var("USER").or_else(|_| std::env::var("LOGNAME")).unwrap_or_default()
 }
 
 impl App {
@@ -128,7 +124,7 @@ impl App {
         let before = old.as_ref().map(|old| old.name.clone());
         let text = |read: fn(&Profile) -> String| old.as_ref().map(read).unwrap_or_default();
         let port = old.as_ref().map_or(22, |old| old.port).to_string();
-        let name = if old.is_some() { text(|p| p.user.clone()) } else { user() };
+        let name = if old.is_some() { text(|p| p.user.clone()) } else { read_user_name() };
         let back = before.clone();
         let dialog = Dialog::new(title, "")
             .text("Name", &text(|p| p.name.clone()), "Web server")
@@ -183,7 +179,7 @@ impl App {
             .close("Cancel", Look::Plain)
             .button("Connect", Look::Main, move |app, dialog| {
                 let login = logins[dialog.chosen(1)].clone();
-                let profile = Profile::from_address(dialog.value(0), &user(), login);
+                let profile = Profile::from_address(dialog.value(0), &read_user_name(), login);
                 let saved = profile.and_then(|profile| {
                     if dialog.is_on(2) {
                         app.settings.save(None, profile.clone())?;

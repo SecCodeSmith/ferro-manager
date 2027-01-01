@@ -1,10 +1,12 @@
 //! Text for people: sizes, times and sentences about jobs.
 
 use std::cmp::Ordering;
-use std::path::Path;
+use std::path::{MAIN_SEPARATOR, Path};
 use std::time::{Duration, SystemTime};
 
 use ferro_core::{JobKind, Outcome, Report};
+
+use crate::ask::TRASH;
 
 /// `1536` becomes `1.5 KB`. One kilobyte is 1,024 bytes, as in most file managers.
 pub fn size(bytes: u64) -> String {
@@ -69,7 +71,7 @@ pub fn describe_running_job(kind: JobKind, what: &str, target: Option<&Path>) ->
     match kind {
         JobKind::Copy => format!("Copying {what}{to}"),
         JobKind::Move => format!("Moving {what}{to}"),
-        JobKind::Trash => format!("Moving {what} to trash"),
+        JobKind::Trash => format!("Moving {what} to {TRASH}"),
         JobKind::Delete => format!("Deleting {what} permanently"),
         JobKind::Restore => format!("Restoring {what}"),
         JobKind::Undo => "Undoing the last job".into(),
@@ -84,7 +86,7 @@ pub fn past_tense(kind: JobKind, what: &str, target: Option<&Path>) -> String {
     match kind {
         JobKind::Copy => format!("Copied {what}{to}"),
         JobKind::Move => format!("Moved {what}{to}"),
-        JobKind::Trash => format!("Moved {what} to trash"),
+        JobKind::Trash => format!("Moved {what} to {TRASH}"),
         JobKind::Delete => format!("Deleted {what} permanently"),
         JobKind::Restore => format!("Restored {what}"),
         JobKind::Undo => "Undone".into(),
@@ -126,9 +128,15 @@ pub fn describe_ended_job(
 pub fn folder(path: &Path) -> String {
     match path.strip_prefix(crate::home()) {
         Ok(rest) if rest.as_os_str().is_empty() => "~".into(),
-        Ok(rest) => format!("~/{}", rest.to_string_lossy()),
+        Ok(rest) => format!("~{MAIN_SEPARATOR}{}", rest.to_string_lossy()),
         Err(_) => path.to_string_lossy().into_owned(),
     }
+}
+
+/// A path on a server. Servers write `/`, also if Ferro runs on Windows.
+pub fn server_path(path: &Path) -> String {
+    let text = path.to_string_lossy();
+    if cfg!(windows) { text.replace('\\', "/") } else { text.into_owned() }
 }
 
 /// Library messages start with a small letter and have no full stop.

@@ -1,18 +1,15 @@
 //! The record of every job, in one private SQLite file.
 
-use std::ffi::OsStr;
-use std::fs::{DirBuilder, File, OpenOptions};
-use std::os::unix::ffi::{OsStrExt, OsStringExt};
-use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
+use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use rusqlite::{Connection, OptionalExtension, Row, params};
-use rustix::fs::{FlockOperation, flock};
 
 use crate::error::Error;
 use crate::fsx::{Ident, Probe};
 use crate::plan::{Action, Item, JobKind, Status};
+use crate::sys::{self, blob_to_path as path, path_to_blob};
 
 const KEEP: Duration = Duration::from_secs(30 * 24 * 60 * 60);
 
@@ -151,18 +148,9 @@ impl JobLock {
     /// `None` if another process holds the job.
     pub fn try_acquire(state_dir: &Path, id: i64) -> Result<Option<Self>, Error> {
         let path = state_dir.join("locks").join(format!("{id:x}"));
-        let file = OpenOptions::new()
-            .create(true)
-            .truncate(false)
-            .write(true)
-            .mode(0o600)
-            .open(&path)
-            .map_err(|e| Error::Journal(e.to_string()))?;
-        match flock(&file, FlockOperation::NonBlockingLockExclusive) {
-            Ok(()) => Ok(Some(Self { file, path })),
-            Err(rustix::io::Errno::WOULDBLOCK) => Ok(None),
-            Err(e) => Err(Error::Journal(std::io::Error::from(e).to_string())),
-        }
+        let io = |e: std::io::Error| Error::Journal(e.to_string());
+        let file = sys::open_lock_file(&path).map_err(io)?;
+        Ok(sys::try_lock(&file).map_err(io)?.then_some(Self { file, path }))
     }
 
     /// Removes the lock file too. Only for jobs that can never run again.
@@ -175,7 +163,7 @@ impl Drop for JobLock {
     /// Closing the file is not enough: a program that is being started right now by another
     /// thread has a copy of it for a moment, and would keep the lock.
     fn drop(&mut self) {
-        let _ = flock(&self.file, FlockOperation::Unlock);
+        sys::unlock(&self.file);
     }
 }
 
@@ -205,14 +193,6 @@ pub(crate) struct Journal {
     waiting: Vec<Fact>,
 }
 
-fn path_to_blob(path: &Path) -> &[u8] {
-    path.as_os_str().as_bytes()
-}
-
-fn path(bytes: Vec<u8>) -> PathBuf {
-    std::ffi::OsString::from_vec(bytes).into()
-}
-
 fn to_unix_millis(time: SystemTime) -> i64 {
     time.duration_since(UNIX_EPOCH).map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX))
 }
@@ -220,15 +200,10 @@ fn to_unix_millis(time: SystemTime) -> i64 {
 impl Journal {
     pub fn open(state_dir: &Path, probe: &Probe) -> Result<Self, Error> {
         let io = |e: std::io::Error| Error::Journal(e.to_string());
-        let mut builder = DirBuilder::new();
-        builder.recursive(true).mode(0o700).create(state_dir.join("locks")).map_err(io)?;
+        sys::create_private_folders(&state_dir.join("locks")).map_err(io)?;
         let file = state_dir.join("journal.db");
         // SQLite gives its helper files the permissions of the main file, so that comes first.
-        let handle = OpenOptions::new().create(true).append(true).mode(0o600).open(&file);
-        let handle = handle.map_err(io)?;
-        if handle.metadata().map_err(io)?.permissions().mode() & 0o077 != 0 {
-            handle.set_permissions(PermissionsExt::from_mode(0o600)).map_err(io)?;
-        }
+        drop(sys::open_private_file(&file).map_err(io)?);
         let db = Connection::open(&file)?;
         db.busy_timeout(Duration::from_secs(10))?;
         db.pragma_update(None, "journal_mode", "WAL")?;
@@ -306,9 +281,7 @@ impl Journal {
     }
 
     fn hit_write_probe(&self) -> Result<(), Error> {
-        self.probe
-            .hit("journal.write", Path::new(""))
-            .map_err(|e| Error::Journal(std::io::Error::from(e).to_string()))
+        self.probe.hit("journal.write", Path::new("")).map_err(|e| Error::Journal(sys::describe(e)))
     }
 
     /// Stores an intended step on disk, together with all results since the last one.
@@ -550,14 +523,4 @@ fn row_ident(row: &Row<'_>, at: usize) -> rusqlite::Result<Option<Ident>> {
         mtime_ns: row.get::<_, Option<i64>>(at + 4)?.unwrap_or(0),
         ..empty_ident()
     }))
-}
-
-/// The state folder from the environment, following the XDG rules.
-pub(crate) fn xdg(variable: &str, fallback: &str) -> Option<PathBuf> {
-    let usable = |value: &OsStr| Path::new(value).is_absolute();
-    std::env::var_os(variable)
-        .filter(|value| usable(value))
-        .map(PathBuf::from)
-        .or_else(|| Some(PathBuf::from(std::env::var_os("HOME")?).join(fallback)))
-        .filter(|path| path.is_absolute())
 }
