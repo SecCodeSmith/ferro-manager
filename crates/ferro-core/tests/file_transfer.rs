@@ -688,7 +688,7 @@ fn fat_target() {
     write(w.to.join("dir/a.txt"), "old");
     w.run_with(w.copy(&["dir"]), overwrite(), |q| panic!("{q:?}"));
     assert_eq!(read(w.to.join("dir/a.txt")), "new");
-    assert!(w.trashed().iter().any(|entry| read(&entry.stored) == "old"));
+    assert!(w.trashed().iter().any(|entry| fs::read(&entry.stored).expect("stored") == b"old"));
     w.undo_last();
     assert_eq!(read(w.to.join("dir/a.txt")), "old");
 
