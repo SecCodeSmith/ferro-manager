@@ -157,14 +157,11 @@ mod tests {
 
     #[test]
     fn disks() {
-        let disks = list_disks();
         let root = if cfg!(windows) { ("C:", "C:\\") } else { ("File system", "/") };
-        assert!(
-            disks
-                .iter()
-                .any(|(name, _, path)| (name.as_str(), path.as_path())
-                    == (root.0, Path::new(root.1)))
-        );
+        // A drive of Windows can have a label too, such as `Windows (C:)`.
+        let disks = list_disks();
+        let found = disks.iter().find(|(.., path)| path == Path::new(root.1));
+        assert!(found.is_some_and(|(name, ..)| name.contains(root.0)));
         assert_eq!(name_root(Path::new(root.1)), root.0);
     }
 }
