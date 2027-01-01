@@ -234,7 +234,7 @@ fn ssh_agent() {
 /// Scenario: SSH agent
 #[cfg(windows)]
 #[test]
-fn ssh_agent() {
+fn windows_ssh_agent() {
     let server = Server::start();
     let profile = Profile { login: Login::Agent, ..server.profile() };
     let mut handshake = connect(&profile, &server.ssh()).unwrap();
