@@ -37,7 +37,25 @@ The console app:
 
 ![Ferro in a terminal](docs/console.png)
 
-## Run
+## Install
+
+Download a file from the [latest release](https://github.com/SecCodeSmith/ferro-manager/releases/latest). `ferro` has both apps, `ferro-console` only the one for the terminal.
+
+Ubuntu 24.04, Debian 13 or newer:
+
+```bash
+sudo apt install ./ferro_*_amd64.deb
+```
+
+Fedora. The package is not signed, so Fedora has to be told to accept it:
+
+```bash
+sudo dnf install --nogpgcheck ./ferro-*.x86_64.rpm
+```
+
+Other systems: unpack the `.tar.gz` file and start `ferro` or `ferro-console` in it.
+
+## Build it yourself
 
 ```bash
 git clone https://github.com/SecCodeSmith/ferro-manager.git
@@ -121,39 +139,32 @@ The code has five parts. Each knows only the ones above it:
 
 Work goes through OpenSpec: propose, approve, build, archive. No feature code is written before its change is accepted.
 
-The changes in work are [`add-file-operations`](openspec/changes/add-file-operations/proposal.md), [`add-desktop-app`](openspec/changes/add-desktop-app/proposal.md), [`add-remote-connections`](openspec/changes/add-remote-connections/proposal.md), [`add-settings`](openspec/changes/add-settings/proposal.md), [`add-menu-row`](openspec/changes/add-menu-row/proposal.md), [`add-command-line`](openspec/changes/add-command-line/proposal.md), [`add-console-app`](openspec/changes/add-console-app/proposal.md), [`add-everyday-functions`](openspec/changes/add-everyday-functions/proposal.md), [`add-server-functions`](openspec/changes/add-server-functions/proposal.md) and [`add-server-move-delete`](openspec/changes/add-server-move-delete/proposal.md).
+The changes in work are [`add-file-operations`](openspec/changes/add-file-operations/proposal.md), [`add-desktop-app`](openspec/changes/add-desktop-app/proposal.md), [`add-remote-connections`](openspec/changes/add-remote-connections/proposal.md), [`add-settings`](openspec/changes/add-settings/proposal.md), [`add-menu-row`](openspec/changes/add-menu-row/proposal.md), [`add-command-line`](openspec/changes/add-command-line/proposal.md), [`add-console-app`](openspec/changes/add-console-app/proposal.md), [`add-everyday-functions`](openspec/changes/add-everyday-functions/proposal.md), [`add-server-functions`](openspec/changes/add-server-functions/proposal.md), [`add-server-move-delete`](openspec/changes/add-server-move-delete/proposal.md) and [`add-packages`](openspec/changes/add-packages/proposal.md).
 
 ## GitHub Actions
 
 | Workflow | When | What |
 | --- | --- | --- |
-| [CI](.github/workflows/ci.yml) | Pull requests, main, before a release | Format, lints, all tests, real file systems, specifications, licences and known security holes, the scripts and workflows |
+| [CI](.github/workflows/ci.yml) | Pull requests, main, before a release | Format, lints, all tests, real file systems, specifications, licences and known security holes, the scripts and workflows, and the packages on Ubuntu, Debian and Fedora |
 | [Review](.github/workflows/review.yml) | Pull requests | Claude writes comments. It never blocks |
 | [Removed tests](.github/workflows/removed-tests.yml) | Pull requests | Finds tests that were removed, switched off or lost checks. Claude finds out why. Without a good reason it fails |
 | [Release](.github/workflows/release.yml) | By hand | Raises the version, checks, builds, tags and releases. Claude writes the release notes |
 
 To set it up:
 
-1. Connect Claude, as described below. Without it the review is left out, removed tests need a person, and a release lists its commits.
+1. Connect Claude, as described below. This is done for this repository. Without it the review is left out, removed tests need a person, and a release lists its commits.
 2. Create the label `tests removed on purpose`. With it a maintainer accepts removed tests without Claude.
 3. Protect `main` and require the checks **All checks** and **Tests are kept**. The release pushes a commit to `main`, so GitHub Actions has to be allowed to pass the rule.
 
 ### Connect Claude
 
-No key is stored. GitHub signs who a run is (`https://token.actions.githubusercontent.com`), and Anthropic gives it access for a few minutes. It needs an admin of an organization in the Claude Console.
+No key is stored. GitHub signs who a run is (`https://token.actions.githubusercontent.com`), and Anthropic gives it access for a few minutes. The rule for this is in the Claude Console under [Workload identity](https://platform.claude.com/keys/workload-identity). It has to accept this subject for pushes, pull requests and runs by hand:
 
-1. Open [Workload identity](https://platform.claude.com/keys/workload-identity), **Connect workload**, **GitHub Actions**.
-2. Fill in the rule:
-   - Subject: `repo:SecCodeSmith@65301188/ferro-manager@1520075956:*`. The numbers belong to this repository. A fork needs its own.
-   - Audience: `https://api.anthropic.com`
-   - Scope: `workspace:developer`, for one workspace
-3. In GitHub, open Settings, Secrets and variables, Actions, **Variables**, and add:
-   - `ANTHROPIC_FEDERATION_RULE_ID`: `fdrl_...`
-   - `ANTHROPIC_ORGANIZATION_ID`: from the [Organization](https://platform.claude.com/settings/organization) page
-   - `ANTHROPIC_SERVICE_ACCOUNT_ID`: `svac_...`
-   - `ANTHROPIC_WORKSPACE_ID`: `wrkspc_...`, only if the rule covers more than one workspace
+```text
+repo:SecCodeSmith@65301188/ferro-manager@1520075956:*
+```
 
-These are names, not secrets. If a run is refused, the reason is in the [history](https://platform.claude.com/keys/workload-identity?tab=history).
+Its IDs are in the three workflows that use Claude. They are names, not secrets. A fork needs its own rule, and its own name in `HAS_CLAUDE`. If a run is refused, the reason is in the [history](https://platform.claude.com/keys/workload-identity?tab=history).
 
 To release, open Actions, Release, Run workflow, and choose the step. Choose `none` the first time to release the version as it is. Nothing is pushed before every check and the build have passed.
 

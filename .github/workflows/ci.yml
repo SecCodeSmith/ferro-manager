@@ -116,11 +116,30 @@ jobs:
           tar xzf "actionlint_${VERSION}_linux_amd64.tar.gz" actionlint
           cd "$GITHUB_WORKSPACE" && "$RUNNER_TEMP/actionlint" -color
 
+  packages:
+    name: Packages
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/prepare
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - run: sudo apt-get install --yes --no-install-recommends rpm desktop-file-utils
+      - run: desktop-file-validate packaging/*.desktop
+      - name: Build and pack
+        run: |
+          version=$(sed -n '/^\[workspace.package\]/,/^version/s/^version = "\(.*\)"/\1/p' Cargo.toml)
+          scripts/ci/package.sh "$version" dist
+      - name: Install on fresh systems
+        run: scripts/ci/test-packages.sh dist
+
   # The one result to require in the settings of the main branch.
   all:
     name: All checks
     if: always()
-    needs: [style, tests, file-systems, specifications, dependencies, scripts]
+    needs: [style, tests, file-systems, specifications, dependencies, scripts, packages]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Prints the licences of all crates inside the apps. They must go with every copy of them.
 
-  licences.py CRATE
+  licences.py CRATE...
 """
 
 import json
@@ -17,10 +17,10 @@ def cargo(*args):
 
 
 def main():
-    if len(sys.argv) != 2:
+    if len(sys.argv) < 2:
         sys.exit(__doc__)
     tree = cargo(
-        "tree", "--locked", "-p", sys.argv[1], "--edges", "normal", "--target", TARGET,
+        "tree", "--locked", *(arg for crate in sys.argv[1:] for arg in ("-p", crate)), "--edges", "normal", "--target", TARGET,
         "--prefix", "none", "--no-dedupe", "--format", "{p}",
     )  # fmt: skip
     used = {tuple(line.split()[:2]) for line in tree.splitlines() if line.strip()}

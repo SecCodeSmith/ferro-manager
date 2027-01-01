@@ -79,6 +79,7 @@ jobs:
         with:
           name: description
           path: description
+      - run: sudo apt-get install --yes --no-install-recommends rpm
       # No cache here: what people download is built from nothing but the source.
       - name: Build and pack
         env:
@@ -103,7 +104,7 @@ jobs:
       contents: read
       id-token: write # Claude is signed in with the identity of this run, without a stored key
     env:
-      HAS_CLAUDE: ${{ vars.ANTHROPIC_FEDERATION_RULE_ID != '' && vars.ANTHROPIC_ORGANIZATION_ID != '' }}
+      HAS_CLAUDE: ${{ github.repository == 'SecCodeSmith/ferro-manager' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -125,10 +126,11 @@ jobs:
         continue-on-error: true
         uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1.0.298
         with:
-          anthropic_federation_rule_id: ${{ vars.ANTHROPIC_FEDERATION_RULE_ID }}
-          anthropic_organization_id: ${{ vars.ANTHROPIC_ORGANIZATION_ID }}
-          anthropic_service_account_id: ${{ vars.ANTHROPIC_SERVICE_ACCOUNT_ID }}
-          anthropic_workspace_id: ${{ vars.ANTHROPIC_WORKSPACE_ID }}
+          # Names, not secrets. Only runs of this repository match the rule.
+          anthropic_federation_rule_id: fdrl_01TH7vv9qBxLzt1SutjQBfGM
+          anthropic_organization_id: dcb6d8d0-7c82-4cd8-98d3-ca534a58ae23
+          anthropic_service_account_id: svac_01CLmCPHxFXeRZb1Ebgkr9Zh
+          anthropic_workspace_id: wrkspc_01BPeG9ZMDgdGwdbYsPDceUk
           github_token: ${{ github.token }}
           prompt: |
             Write the notes of release ${{ needs.version.outputs.version }} of Ferro, a
@@ -169,12 +171,15 @@ jobs:
           {
             cat notes.md
             printf '\n## Download\n\n'
-            echo "For Linux on 64-bit PCs (x86-64), built on Ubuntu 24.04:"
+            echo "For Linux on 64-bit PCs (x86-64), with glibc 2.39 or newer. **ferro** has both apps, for the desktop and for the terminal. **ferro-console** has only the one for the terminal, for computers without a desktop."
             echo
-            echo "- \`ferro-$VERSION-x86_64-linux.tar.gz\`: the desktop app. Needs GTK 4.12 or newer and OpenSSL 3."
-            echo "- \`ferro-console-$VERSION-x86_64-linux.tar.gz\`: the app for the terminal. Needs OpenSSL 3."
+            echo "| | Both apps | Only the terminal |"
+            echo "| --- | --- | --- |"
+            echo "| Ubuntu 24.04, Debian 13 or newer | \`ferro_${VERSION}_amd64.deb\` | \`ferro-console_${VERSION}_amd64.deb\` |"
+            echo "| Fedora | \`ferro-$VERSION-1.x86_64.rpm\` | \`ferro-console-$VERSION-1.x86_64.rpm\` |"
+            echo "| Others, needs GTK 4.12 and OpenSSL 3 | \`ferro-$VERSION-x86_64-linux.tar.gz\` | \`ferro-console-$VERSION-x86_64-linux.tar.gz\` |"
             echo
-            echo "Unpack the archive and start the program in it. \`sha256sum --check --ignore-missing SHA256SUMS\` tells you if a download is damaged."
+            echo "The README says how to install them. \`sha256sum --check --ignore-missing SHA256SUMS\` tells you if a download is damaged."
             if [ -n "$PREVIOUS" ]; then
               printf '\n[All changes](%s/%s/compare/%s...v%s)\n' "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$PREVIOUS" "$VERSION"
             fi

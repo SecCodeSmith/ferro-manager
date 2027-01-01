@@ -27,7 +27,7 @@ jobs:
       id-token: write # Claude is signed in with the identity of this run, without a stored key
     env:
       PR: ${{ github.event.pull_request.number }}
-      HAS_CLAUDE: ${{ vars.ANTHROPIC_FEDERATION_RULE_ID != '' && vars.ANTHROPIC_ORGANIZATION_ID != '' }}
+      HAS_CLAUDE: ${{ github.repository == 'SecCodeSmith/ferro-manager' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -51,10 +51,11 @@ jobs:
         continue-on-error: true
         uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1.0.298
         with:
-          anthropic_federation_rule_id: ${{ vars.ANTHROPIC_FEDERATION_RULE_ID }}
-          anthropic_organization_id: ${{ vars.ANTHROPIC_ORGANIZATION_ID }}
-          anthropic_service_account_id: ${{ vars.ANTHROPIC_SERVICE_ACCOUNT_ID }}
-          anthropic_workspace_id: ${{ vars.ANTHROPIC_WORKSPACE_ID }}
+          # Names, not secrets. Only runs of this repository match the rule.
+          anthropic_federation_rule_id: fdrl_01TH7vv9qBxLzt1SutjQBfGM
+          anthropic_organization_id: dcb6d8d0-7c82-4cd8-98d3-ca534a58ae23
+          anthropic_service_account_id: svac_01CLmCPHxFXeRZb1Ebgkr9Zh
+          anthropic_workspace_id: wrkspc_01BPeG9ZMDgdGwdbYsPDceUk
           github_token: ${{ github.token }}
           prompt: |
             Review a pull request for Ferro, a two-panel file manager for Linux in Rust. Its first

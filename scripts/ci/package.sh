@@ -1,27 +1,117 @@
 #!/usr/bin/env bash
-# Builds both apps and packs them for a release.
+# Builds both apps and packs them for a release: as .deb, .rpm and .tar.gz.
 #
 #   scripts/ci/package.sh VERSION FOLDER
+#
+# "ferro" holds both apps. "ferro-console" holds only the one for the terminal, for computers
+# without a desktop. Needs dpkg-dev and rpm.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 version=$1
 mkdir -p "$2"
 out=$(cd "$2" && pwd)
+id=io.github.seccodesmith.Ferro
+url=https://github.com/SecCodeSmith/ferro-manager
+maintainer="SecCodeSmith <65301188+SecCodeSmith@users.noreply.github.com>"
 
 cargo build --release --locked -p ferro-desktop -p ferro-console
+# The version inside the apps has to be the one on the packages.
+for app in ferro ferro-console; do
+    "target/release/$app" --version | grep -F "Ferro $version," >/dev/null ||
+        { echo "$app has another version" >&2; exit 1; }
+done
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
-pack() { # crate binary
-    # The version inside the app has to be the one on the archive.
-    "target/release/$2" --version | grep -F "Ferro $version," >/dev/null || { echo "$2 has another version" >&2; exit 1; }
-    local name=$2-$version-x86_64-linux
-    mkdir "$work/$name"
-    install -m 755 "target/release/$2" "$work/$name/"
-    install -m 644 LICENSE README.md RELEASE-NOTES.md "$work/$name/"
-    scripts/ci/licences.py "$1" >"$work/$name/LICENSES-OF-LIBRARIES.txt"
-    tar -C "$work" --owner=0 --group=0 --numeric-owner -czf "$out/$name.tar.gz" "$name"
+documents() { # folder, then crates
+    local folder=$1; shift
+    install -D -m 644 -t "$folder" LICENSE README.md RELEASE-NOTES.md
+    scripts/ci/licences.py "$@" >"$folder/LICENSES-OF-LIBRARIES.txt"
+    chmod 644 "$folder/LICENSES-OF-LIBRARIES.txt"
 }
-pack ferro-desktop ferro
-pack ferro-console ferro-console
-(cd "$out" && sha256sum ./*.tar.gz | sed 's|\./||' >SHA256SUMS && cat SHA256SUMS)
+
+pack_archive() { # name, apps
+    local folder="$work/$1-$version-x86_64-linux"
+    cp -r "$work/documents/$1" "$folder"
+    for app in $2; do install -m 755 "target/release/$app" "$folder/"; done
+    tar -C "$work" --owner=0 --group=0 --numeric-owner -czf "$out/${folder##*/}.tar.gz" "${folder##*/}"
+}
+
+# What the packages put on the computer.
+make_root() { # name, apps
+    local root="$work/root/$1"
+    for app in $2; do install -D -m 755 -t "$root/usr/bin" "target/release/$app"; done
+    install -d "$root/usr/share/doc/$1"
+    install -m 644 -t "$root/usr/share/doc/$1" "$work/documents/$1"/*
+    if [ "$1" = ferro ]; then
+        install -D -m 644 -t "$root/usr/share/applications" "packaging/$id.desktop"
+        install -D -m 644 -t "$root/usr/share/icons/hicolor/scalable/apps" "packaging/$id.svg"
+    fi
+}
+
+pack_deb() { # name, other package, summary, description
+    local root="$work/deb/$1" needs
+    mkdir -p "$work/deb" "$work/needs/debian"
+    cp -r "$work/root/$1" "$root"
+    mv "$root/usr/share/doc/$1/LICENSE" "$root/usr/share/doc/$1/copyright"
+    : >"$work/needs/debian/control"
+    needs=$(cd "$work/needs" && dpkg-shlibdeps -O "$root"/usr/bin/* | sed -n 's/^shlibs:Depends=//p')
+    [ -n "$needs" ]
+    mkdir "$root/DEBIAN"
+    cat >"$root/DEBIAN/control" <<CONTROL
+Package: $1
+Version: $version
+Architecture: amd64
+Maintainer: $maintainer
+Installed-Size: $(du -sk "$root/usr" | cut -f1)
+Depends: $needs
+Conflicts: $2
+Replaces: $2
+Section: utils
+Priority: optional
+Homepage: $url
+Description: $3
+ $4
+CONTROL
+    dpkg-deb --root-owner-group -Zxz --build "$root" "$out/$1_${version}_amd64.deb" >/dev/null
+}
+
+pack_rpm() { # name, other package, summary, description
+    cat >"$work/$1.spec" <<SPEC
+%global _build_id_links none
+%global __os_install_post %{nil}
+%global debug_package %{nil}
+Name: $1
+Version: $version
+Release: 1
+Summary: $3
+License: MIT
+URL: $url
+Conflicts: $2
+%description
+$4
+%install
+cp -r "$work/root/$1/." "%{buildroot}"
+%files
+%defattr(-,root,root)
+$(cd "$work/root/$1" && find . -type f -printf '/%P\n')
+SPEC
+    rpmbuild -bb --quiet --target x86_64 --define "_topdir $work/rpm" --define "_rpmdir $out" \
+        --define "_rpmfilename $1-$version-1.x86_64.rpm" --define "_binary_payload w9.gzdio" \
+        "$work/$1.spec"
+}
+
+mkdir "$work/documents"
+documents "$work/documents/ferro" ferro-desktop ferro-console
+documents "$work/documents/ferro-console" ferro-console
+about="Ferro works with files in two panels, here and on servers over SSH."
+while IFS='|' read -r name apps other summary more; do
+    pack_archive "$name" "$apps"
+    make_root "$name" "$apps"
+    pack_deb "$name" "$other" "$summary" "$about $more"
+    pack_rpm "$name" "$other" "$summary" "$about $more"
+done <<'PACKAGES'
+ferro|ferro ferro-console|ferro-console|Light two-panel file manager|This package has the app for the desktop and the one for the terminal.
+ferro-console|ferro-console|ferro|Light two-panel file manager for the terminal|This package has only the app for the terminal.
+PACKAGES
+(cd "$out" && sha256sum -- *.tar.gz *.deb *.rpm >SHA256SUMS && cat SHA256SUMS)

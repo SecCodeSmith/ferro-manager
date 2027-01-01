@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Ferro
+GenericName=File Manager
+Comment=Copy, move and look after files in two panels
+Exec=ferro
+Icon=io.github.seccodesmith.Ferro
+Terminal=false
+Categories=GTK;System;FileTools;FileManager;
+Keywords=files;folder;ssh;sftp;commander;
+StartupNotify=true
