@@ -8,7 +8,7 @@ on:
   workflow_call:
     inputs:
       thorough:
-        description: Stop the file jobs 1,000 times instead of 100
+        description: Stop the file jobs 400 times instead of 100. Linux does it 1,000 times, and is faster
         type: boolean
         default: false
 
@@ -80,7 +80,7 @@ jobs:
           cargo test ${{ matrix.crates }} --locked --no-fail-fast -- --nocapture 2>&1 | Tee-Object "$env:RUNNER_TEMP/tests.txt"
           exit $LASTEXITCODE
         env:
-          FERRO_KILL_RUNS: ${{ inputs.thorough && '1000' || '100' }}
+          FERRO_KILL_RUNS: ${{ inputs.thorough && '400' || '100' }}
       - name: List the tests
         run: cargo test ${{ matrix.crates }} --locked -- --list > "tests-windows-${{ matrix.list }}.txt"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
