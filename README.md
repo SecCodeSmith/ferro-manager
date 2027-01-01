@@ -108,6 +108,8 @@ Both apps start with the same keys:
 | Tab | Switch the panel |
 | Enter, Backspace | Open, go up |
 | Space or Insert | Select the item and go on |
+| +, -, * | Select or unselect by a pattern like `*.jpg`, invert |
+| Ctrl+S | Jump to a name: type a part of it |
 | F2 or Shift+F6 | Rename |
 | F3, F4 | View or edit the file |
 | F5, F6 | Copy or move to the other panel |
@@ -123,6 +125,8 @@ Both apps start with the same keys:
 | Ctrl+L, Ctrl+H | Type a path, show hidden files |
 
 In the console app Alt+Enter puts the selected names into the command, and Alt+P and Alt+N bring back earlier commands. Commands have the whole terminal, so `vim` and `top` work. F3 uses the program in `PAGER`, and F4 the one in `VISUAL` or `EDITOR`. In the desktop app F4 opens the text editor of your desktop.
+
+F9, L, L shows only the files that fit a pattern. F9, P, R compares the folders of both panels, and selects what is missing or differs.
 
 ### Your own keys
 

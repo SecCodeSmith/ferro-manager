@@ -313,7 +313,10 @@ impl App {
 
     pub fn handle_key(&mut self, key: KeyEvent) {
         if self.dialogs.is_empty() && self.menu.is_none() {
-            return self.handle_panel_key(key);
+            if !self.handle_jump_key(key) {
+                self.handle_panel_key(key);
+            }
+            return;
         }
         if self.menu.is_some() {
             return self.handle_menu_key(key);
@@ -351,6 +354,7 @@ impl App {
     }
 
     pub fn paste(&mut self, text: &str) {
+        self.end_jump();
         match self.dialogs.front_mut() {
             Some(dialog) => dialog.paste(text),
             None if self.menu.is_none() => self.line.insert(text),

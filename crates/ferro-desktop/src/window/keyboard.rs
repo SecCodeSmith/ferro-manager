@@ -1,6 +1,7 @@
 //! What the keys do in the window.
 
 use ferro_common::bindings::Chord;
+use ferro_common::tools::jump::Step;
 
 use super::bindings::read_chord;
 use super::*;
@@ -10,11 +11,15 @@ impl App {
         if self.sheets.is_open() {
             return false;
         }
+        let menu_open = self.menus.is_open() || self.panels.iter().any(|p| p.places_open());
+        if !menu_open && self.handle_jump_key(key, state) {
+            return true;
+        }
         if key == gdk::Key::F9 {
             self.toggle_menu();
             return true;
         }
-        if self.menus.is_open() || self.panels.iter().any(|panel| panel.places_open()) {
+        if menu_open {
             return false;
         }
         let chord = read_chord(key, state);
@@ -70,15 +75,46 @@ impl App {
         }
     }
 
+    /// Gives a key to the jump. Returns whether it has done all its work.
+    fn handle_jump_key(&self, key: gdk::Key, state: gdk::ModifierType) -> bool {
+        let panel = self.active_panel();
+        // A key that Ferro does not know, such as Shift alone, changes nothing.
+        let Some(chord) = read_chord(key, state).filter(|_| panel.is_jumping()) else {
+            return false;
+        };
+        if !panel.has_row_focus() {
+            panel.end_jump();
+            return false;
+        }
+        let is_jump = self.bindings.borrow().find_command(&chord) == Some("jump");
+        let name = chord.to_string();
+        let step = match (name.as_str(), read_letter(key, state)) {
+            _ if is_jump => Some(Step::Next),
+            ("Down", _) => Some(Step::Next),
+            ("Up", _) => Some(Step::Previous),
+            ("Backspace", _) => Some(Step::Shorten),
+            (_, letter) => letter.map(Step::Add),
+        };
+        match step {
+            Some(step) => panel.follow_jump(step),
+            // Enter opens the row with the focus.
+            None => panel.end_jump(),
+        }
+        step.is_some() || name == "Escape"
+    }
+
     /// A letter in a panel begins a command.
     pub(super) fn type_into_command_line(&self, key: gdk::Key, state: gdk::ModifierType) -> bool {
-        let letter = key.to_unicode().filter(|c| !c.is_control() && !c.is_whitespace());
-        let plain =
-            !state.intersects(gdk::ModifierType::CONTROL_MASK | gdk::ModifierType::ALT_MASK);
-        match letter {
-            Some(letter) if plain => self.type_command(&letter.to_string()),
-            _ => return false,
+        let letter = read_letter(key, state).filter(|c| !c.is_whitespace());
+        if let Some(letter) = letter {
+            self.type_command(&letter.to_string());
         }
-        true
+        letter.is_some()
     }
+}
+
+/// The letter or sign that a key writes.
+fn read_letter(key: gdk::Key, state: gdk::ModifierType) -> Option<char> {
+    let held = gdk::ModifierType::CONTROL_MASK | gdk::ModifierType::ALT_MASK;
+    key.to_unicode().filter(|c| !c.is_control() && !state.intersects(held))
 }

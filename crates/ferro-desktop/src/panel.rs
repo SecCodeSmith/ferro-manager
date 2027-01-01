@@ -14,6 +14,7 @@ use std::time::Duration;
 use ferro_bridge::media;
 use ferro_common::pattern::Pattern;
 use ferro_common::tools::View;
+use ferro_common::tools::jump::{Jump, Step};
 use ferro_remote::{Connection, Place};
 use gtk::prelude::*;
 use gtk::{gdk, gio, glib, pango};
@@ -42,6 +43,8 @@ pub struct Panel {
     hidden: Cell<bool>,
     /// Only files that fit are shown. Empty without a filter.
     filter: RefCell<String>,
+    /// The letters that look for a name.
+    jump: RefCell<Option<Jump>>,
     /// Counted folders of this place.
     sizes: RefCell<HashMap<OsString, u64>>,
     folders_first: Rc<Cell<bool>>,
@@ -147,6 +150,7 @@ impl Panel {
             place: RefCell::new(Place::local(path)),
             hidden: Cell::new(options.hidden_files),
             filter: RefCell::default(),
+            jump: RefCell::default(),
             sizes: RefCell::default(),
             folders_first,
             folder_order,
@@ -204,6 +208,16 @@ impl Panel {
                 call();
             }
         });
+        let weak = Rc::downgrade(self);
+        focus.connect_leave(move |_| {
+            let weak = weak.clone();
+            // The rows lose the focus for a moment while they change.
+            glib::idle_add_local_once(move || {
+                if let Some(panel) = weak.upgrade().filter(|panel| !panel.has_row_focus()) {
+                    panel.end_jump();
+                }
+            });
+        });
         self.root.add_controller(focus);
         // A click on empty space makes the panel active too.
         let click = gtk::GestureClick::new();
@@ -212,6 +226,7 @@ impl Panel {
         click.connect_pressed(move |_, _, _, _| {
             if let Some(panel) = weak.upgrade() {
                 panel.marking.set(false);
+                panel.end_jump();
             }
             if let Some(panel) = weak.upgrade()
                 && let Some(call) = &*panel.on_focus.borrow()
@@ -373,8 +388,14 @@ impl Panel {
             place: self.place(),
             entries: entries.filter(|entry| !leads_up(entry)).collect(),
             selected: self.selected(),
+            marked: self.has_marks(),
             filter: self.filter.borrow().clone(),
         }
+    }
+
+    /// The person chose the items. Otherwise only the cursor is there.
+    fn has_marks(&self) -> bool {
+        self.marking.get() || self.selection.selection().size() > 1
     }
 
     /// Marks exactly these names.
@@ -386,13 +407,68 @@ impl Panel {
             }
         }
         self.marking.set(!marked.is_empty());
+        if marked.is_empty() {
+            // Without marks the row with the cursor is the selected one.
+            let cursor = self.find_focus().filter(|_| self.has_row_focus());
+            marked.add(cursor.unwrap_or_else(|| self.selection.selection().minimum()));
+        }
         self.selection.set_selection(&marked, &gtk::Bitset::new_range(0, self.selection.n_items()));
     }
 
     /// Shows only files that fit the pattern, as long as this folder is open.
     pub fn use_filter(self: &Rc<Self>, filter: String) {
+        // A quick key must not reach a file that the filter hides.
+        let pattern = Pattern::new(&filter);
+        let hidden = gtk::Bitset::new_empty();
+        for (position, object) in (0..).zip(self.objects()) {
+            if !entry_of(&object).fits(&pattern) {
+                hidden.add(position);
+            }
+        }
+        self.selection.set_selection(&gtk::Bitset::new_empty(), &hidden);
         self.filter.replace(filter);
         self.start_reading(Then::Keep);
+    }
+
+    /// Lets the next letters find a name.
+    pub fn start_jump(&self) {
+        self.focus();
+        self.jump.replace(Some(Jump::default()));
+        self.show_count();
+    }
+
+    pub fn is_jumping(&self) -> bool {
+        self.jump.borrow().is_some()
+    }
+
+    pub fn end_jump(&self) {
+        if self.jump.take().is_some() {
+            self.show_count();
+        }
+    }
+
+    /// Goes to the name that the letters find. Marks stay.
+    pub fn follow_jump(&self, step: Step) {
+        let objects: Vec<_> = self.objects().collect();
+        let entries: Vec<_> = objects.iter().map(entry_of).filter(|e| !leads_up(e)).collect();
+        let names: Vec<&str> = entries.iter().map(|entry| entry.shown.as_str()).collect();
+        // The row for the folder above is the first one.
+        let up = objects.len() - names.len();
+        let at = self.find_focus().and_then(|position| (position as usize).checked_sub(up));
+        let found = self.jump.borrow_mut().as_mut().and_then(|j| j.follow(step, &names, at));
+        drop(entries);
+        if let Some(index) = found {
+            let mut flags = gtk::ListScrollFlags::FOCUS;
+            flags.set(gtk::ListScrollFlags::SELECT, !self.marking.get());
+            self.view.scroll_to((index + up) as u32, None, flags, None);
+        }
+        self.show_count();
+    }
+
+    /// Whether the keys belong to the rows, and not to the address or another place.
+    pub fn has_row_focus(&self) -> bool {
+        let focus = self.root.root().and_then(|root| root.focus());
+        focus.is_some_and(|widget| widget.is_ancestor(&self.content))
     }
 
     pub fn use_sizes(self: &Rc<Self>, sizes: &[(OsString, u64)]) {
@@ -580,6 +656,7 @@ impl Panel {
         if place != self.place() {
             self.filter.take();
             self.sizes.take();
+            self.jump.take();
         }
         *self.place.borrow_mut() = place;
         if is_slow {
@@ -669,11 +746,8 @@ impl Panel {
         let had_focus = self.had_focus.take() || self.has_focus();
         let content = match result {
             Ok(mut content) => {
-                let filter = self.filter.borrow();
-                if !filter.is_empty() {
-                    let pattern = Pattern::new(&filter);
-                    content.entries.retain(|entry| entry.folder || pattern.fits(&entry.shown));
-                }
+                let filter = Pattern::new(&self.filter.borrow());
+                content.entries.retain(|entry| entry.fits(&filter));
                 let sizes = self.sizes.borrow();
                 for entry in content.entries.iter_mut().filter(|entry| entry.folder) {
                     if let Some(size) = sizes.get(&entry.name) {
@@ -760,6 +834,15 @@ impl Panel {
             "" => format::items(all),
             filter => format!("{} · only {filter}", format::items(all)),
         });
+        // While letters look for a name, the person must see them.
+        let jump = self.jump.borrow();
+        match &*jump {
+            Some(jump) => {
+                self.detail.add_css_class("jump");
+                return self.detail.set_text(&jump.describe());
+            }
+            None => self.detail.remove_css_class("jump"),
+        }
         if let [only] = selected.as_slice() {
             let entry = entry_of(only);
             self.detail.set_text(if leads_up(&entry) { "Folder above" } else { &entry.shown });

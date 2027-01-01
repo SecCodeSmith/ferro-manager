@@ -7,6 +7,8 @@ use std::time::SystemTime;
 use ferro_core::{Kind, Reason};
 use ferro_remote::{Connection, Place};
 
+use crate::pattern::Pattern;
+
 /// One row.
 #[derive(Debug, Clone)]
 pub struct Entry {
@@ -24,6 +26,11 @@ impl Entry {
     /// Files always have a size, and folders after they were counted.
     pub fn has_size(&self) -> bool {
         !self.folder || self.counted
+    }
+
+    /// Whether a panel with this filter shows it. Folders are the way to other files.
+    pub fn fits(&self, filter: &Pattern) -> bool {
+        self.folder || filter.is_empty() || filter.fits(&self.shown)
     }
 }
 

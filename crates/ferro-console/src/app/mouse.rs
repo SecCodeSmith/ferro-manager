@@ -16,12 +16,14 @@ impl App {
             && self.menu.is_none()
             && let Some(Hit::Panel(panel) | Hit::Row(panel, _)) = hit
         {
+            self.end_jump();
             self.active = panel;
             (0..3).for_each(|_| self.move_cursor(wheel));
         }
     }
 
     pub(super) fn handle_click(&mut self, hit: Option<Hit>) {
+        self.end_jump();
         let before = self.clicked.take();
         let twice = before.is_some_and(|(old, time)| {
             Some(old) == hit && time.elapsed() < Duration::from_millis(400)

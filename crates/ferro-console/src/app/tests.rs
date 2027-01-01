@@ -776,3 +776,157 @@ fn disks_above() {
     test.keys(&[KeyCode::Enter]);
     assert_eq!(test.app.panels[0].place.path.as_os_str(), "C:\\");
 }
+
+impl Test {
+    fn cursor(&self) -> &str {
+        let panel = &self.app.panels[self.app.active];
+        panel.entry(panel.cursor).map_or("..", |entry| &entry.shown)
+    }
+
+    fn marks(&self, panel: usize) -> Vec<&str> {
+        let panel = &self.app.panels[panel];
+        let marked = panel.entries.iter().filter(|entry| panel.is_picked(entry));
+        marked.map(|entry| entry.shown.as_str()).collect()
+    }
+
+    /// Writes a pattern into the open form.
+    fn enter_pattern(&mut self, pattern: &str) {
+        self.press(KeyCode::Char('w'), KeyModifiers::CONTROL);
+        self.type_text(pattern);
+        self.keys(&[KeyCode::Enter]);
+    }
+}
+
+/// Scenario: Select by a pattern
+/// Scenario: Only the cursor is on an item
+#[test]
+fn select_by_pattern() {
+    let mut test = Test::new();
+    test.on("c.txt");
+    test.type_text("+");
+    assert_eq!(test.title(), "Select by a pattern");
+    test.enter_pattern("a* b*");
+    assert_eq!(test.marks(0), ["a.txt", "b.txt"]);
+    assert_eq!(test.app.note(), Some("2 items selected."));
+    test.type_text("-");
+    test.enter_pattern("a*");
+    assert_eq!(test.marks(0), ["b.txt"]);
+    test.type_text("*");
+    assert_eq!(test.marks(0), ["a.txt", "c.txt"]);
+    // In a command they are letters.
+    test.type_text("ls *-+");
+    assert_eq!((test.app.line.text(), test.title()), ("ls *-+", ""));
+}
+
+/// Scenario: Filter the files
+/// Scenario: Hidden files stay out of jobs
+/// Scenario: The filter ends
+#[test]
+fn filter() {
+    let mut test = Test::new();
+    test.on("b.txt");
+    test.type_text("  ");
+    test.keys(&[KeyCode::F(9)]);
+    test.type_text("ll");
+    test.enter_pattern("a* c*");
+    let shown = |test: &Test| test.app.panels[0].entries.len();
+    assert_eq!((shown(&test), test.marks(0)), (3, vec!["c.txt"]));
+    assert!(test.screen().contains("only a* c*"));
+    test.keys(&[KeyCode::F(5)]);
+    assert!(test.root.join("to/c.txt").exists() && !test.root.join("to/b.txt").exists());
+    // Not even while the folder is still being read.
+    test.app.panels[0].pick_all();
+    test.app.panels[0].use_filter("a*".into());
+    assert_eq!(test.app.panels[0].selected().len(), 2);
+    test.settle();
+
+    test.app.run_command("filter");
+    assert_eq!(test.app.dialogs[0].value(0), "a*");
+    test.enter_pattern("");
+    assert_eq!(shown(&test), 4);
+    test.app.run_command("filter");
+    test.enter_pattern("z");
+    assert_eq!(shown(&test), 1);
+    test.on("photos");
+    test.keys(&[KeyCode::Enter, KeyCode::Backspace]);
+    assert_eq!(shown(&test), 4);
+}
+
+/// Scenario: Compare with a server
+#[test]
+fn compare_with_server() {
+    let (mut test, server) = on_server();
+    for (name, text) in [("same", "1"), ("other", "1"), ("new", "1")] {
+        fs::write(server.path("home").join(name), text).unwrap();
+    }
+    for (name, text) in [("same", "1"), ("other", "2"), ("a.conf", "old")] {
+        fs::write(test.root.join("to").join(name), text).unwrap();
+    }
+    test.app.run_command("refresh-both");
+    test.settle();
+    test.app.run_command("compare");
+    test.keys(&[KeyCode::Right, KeyCode::Enter]);
+    let start = Instant::now();
+    while test.app.work.is_some() {
+        assert!(start.elapsed() < Duration::from_secs(10), "still busy");
+        test.app.update();
+    }
+    assert!(test.app.dialogs.is_empty());
+    assert_eq!((test.marks(0), test.marks(1)), (vec!["folder", "new", "other"], vec!["other"]));
+    assert_eq!(test.app.note(), Some("3 items selected here, 1 in the other panel."));
+}
+
+/// Scenario: Jump while typing
+/// Scenario: No name fits
+/// Scenario: Other hits
+/// Scenario: Shorten the text
+#[test]
+fn jump() {
+    let mut test = Test::new();
+    test.press(KeyCode::Char('s'), KeyModifiers::CONTROL);
+    test.type_text("B");
+    assert_eq!(test.cursor(), "b.txt");
+    test.type_text("x");
+    assert!(test.app.line.is_empty() && test.screen().contains(" Jump to: B "));
+    test.keys(&[KeyCode::Backspace]);
+    test.type_text("txt");
+    assert_eq!(test.cursor(), "a.txt");
+    test.press(KeyCode::Char('s'), KeyModifiers::CONTROL);
+    assert_eq!(test.cursor(), "b.txt");
+    test.keys(&[KeyCode::Down, KeyCode::Down]);
+    assert_eq!(test.cursor(), "a.txt");
+    test.keys(&[KeyCode::Up]);
+    assert_eq!(test.cursor(), "c.txt");
+    test.keys(&[KeyCode::Esc, KeyCode::Up]);
+    assert_eq!(test.cursor(), "b.txt");
+    assert!(!test.screen().contains("Jump to"));
+    for (width, height) in [(1, 1), (7, 3), (20, 8)] {
+        test.app.start_jump();
+        test.screen_of(width, height);
+    }
+}
+
+/// Scenario: Open the found item
+/// Scenario: Another key ends the jump
+#[test]
+fn end_of_jump() {
+    let mut test = Test::new();
+    test.press(KeyCode::Char('s'), KeyModifiers::CONTROL);
+    test.type_text("b");
+    test.keys(&[KeyCode::F(5)]);
+    assert_eq!(test.read("to/b.txt"), "b");
+    test.type_text("ls");
+    assert_eq!(test.app.line.text(), "ls");
+
+    // The found folder opens, and the line stays for later.
+    test.press(KeyCode::Char('s'), KeyModifiers::CONTROL);
+    test.type_text("ph");
+    test.keys(&[KeyCode::Enter]);
+    assert_eq!(test.app.panels[0].place.path, test.root.join("from/photos"));
+    test.type_text(" a");
+    assert_eq!(test.app.line.text(), "ls a");
+
+    test.press(KeyCode::Char('s'), KeyModifiers::CONTROL);
+    test.keys(&[KeyCode::Tab]);
+    assert!(test.app.active == 1 && test.app.panels.iter().all(|panel| panel.jump.is_none()));
+}

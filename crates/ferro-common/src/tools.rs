@@ -8,6 +8,7 @@ pub mod complete;
 pub mod favourites;
 pub mod find;
 pub mod folder_size;
+pub mod jump;
 pub mod link;
 pub mod rename;
 pub mod select;
@@ -33,6 +34,8 @@ pub struct View {
     pub entries: Vec<Entry>,
     /// The marked items, or the one with the cursor.
     pub selected: Vec<PathBuf>,
+    /// The person marked them. Otherwise only the cursor is there.
+    pub marked: bool,
     /// The pattern that hides other files. Empty without one.
     pub filter: String,
 }
@@ -280,4 +283,37 @@ pub fn start(command: &str, context: &Context) -> Option<Next> {
         "rename-many" => rename::start(context),
         _ => return None,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A panel with these names. The ones of folders end with `/`.
+    pub(super) fn context(names: &[&str], marks: &[&str]) -> Context {
+        let entry = |name: &&str| Entry {
+            name: name.trim_end_matches('/').into(),
+            shown: name.trim_end_matches('/').into(),
+            folder: name.ends_with('/'),
+            link: None,
+            size: 0,
+            modified: None,
+            counted: false,
+        };
+        let view = |folder: &str| View {
+            place: Place::local(folder),
+            entries: names.iter().map(entry).collect(),
+            selected: marks.iter().map(|name| PathBuf::from(folder).join(name)).collect(),
+            marked: !marks.is_empty(),
+            filter: String::new(),
+        };
+        let (here, other) = (view("here"), view("other"));
+        Context { here, other, options: Options::default(), state: PathBuf::new() }
+    }
+
+    /// Presses the last button of a form.
+    pub(super) fn press(next: Next, answers: &Answers) -> Next {
+        let Next::Ask(form) = next else { panic!("no form") };
+        (form.buttons[form.buttons.len() - 1].call)(answers)
+    }
 }
