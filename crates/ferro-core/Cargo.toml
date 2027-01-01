@@ -11,7 +11,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
-rusqlite = { version = "0.44.0", features = ["bundled", "fallible_uint"] }
+rusqlite = { version = "0.44.0", default-features = false, features = ["cache", "fallible_uint"] }
 thiserror = "2.0.28"
 
 [dev-dependencies]
@@ -21,6 +21,8 @@ tempfile = "3.27.0"
 rustix = { version = "1.1.7", features = ["fs", "process"] }
 
 [target.'cfg(windows)'.dependencies]
+# Linux uses the SQLite of the system. Windows has none for programs.
+rusqlite = { version = "0.44.0", default-features = false, features = ["bundled"] }
 winapi-util = "0.1"
 winsafe = { version = "0.0.29", features = ["advapi"] }
 # Reads and creates junctions. Without the default feature it does not raise its own rights.

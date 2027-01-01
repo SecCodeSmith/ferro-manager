@@ -15,7 +15,7 @@ runs:
       run: |
         sudo apt-get update
         sudo apt-get install --yes --no-install-recommends \
-          libgtk-4-dev libssl-dev openssh-server openssh-client btrfs-progs xfsprogs exfatprogs
+          libgtk-4-dev libssl-dev libsqlite3-dev openssh-server openssh-client btrfs-progs xfsprogs exfatprogs
     - name: Prepare Windows
       if: runner.os == 'Windows'
       shell: bash

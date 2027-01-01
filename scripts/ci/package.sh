@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds both apps and packs them for a release: as .deb, .rpm and .tar.gz.
+# Builds both apps and packs them for a release: as .deb, .rpm and .tar.xz.
 #
 #   scripts/ci/package.sh VERSION FOLDER
 #
@@ -34,7 +34,7 @@ pack_archive() { # name, apps
     local folder="$work/$1-$version-x86_64-linux"
     cp -r "$work/documents/$1" "$folder"
     for app in $2; do install -m 755 "target/release/$app" "$folder/"; done
-    tar -C "$work" --owner=0 --group=0 --numeric-owner -czf "$out/${folder##*/}.tar.gz" "${folder##*/}"
+    XZ_OPT=-9e tar -C "$work" --owner=0 --group=0 --numeric-owner -cJf "$out/${folder##*/}.tar.xz" "${folder##*/}"
 }
 
 # What the packages put on the computer.
@@ -73,7 +73,7 @@ Homepage: $url
 Description: $3
  $4
 CONTROL
-    dpkg-deb --root-owner-group -Zxz --build "$root" "$out/$1_${version}_amd64.deb" >/dev/null
+    dpkg-deb --root-owner-group -Zxz -z9 --build "$root" "$out/$1_${version}_amd64.deb" >/dev/null
 }
 
 pack_rpm() { # name, other package, summary, description
@@ -97,7 +97,7 @@ cp -r "$work/root/$1/." "%{buildroot}"
 $(cd "$work/root/$1" && find . -type f -printf '/%P\n')
 SPEC
     rpmbuild -bb --quiet --target x86_64 --define "_topdir $work/rpm" --define "_rpmdir $out" \
-        --define "_rpmfilename $1-$version-1.x86_64.rpm" --define "_binary_payload w9.gzdio" \
+        --define "_rpmfilename $1-$version-1.x86_64.rpm" --define "_binary_payload w9.xzdio" \
         "$work/$1.spec"
 }
 
@@ -114,4 +114,9 @@ done <<'PACKAGES'
 ferro|ferro ferro-console|ferro-console|Light two-panel file manager|This package has the app for the desktop and the one for the terminal.
 ferro-console|ferro-console|ferro|Light two-panel file manager for the terminal|This package has only the app for the terminal.
 PACKAGES
-(cd "$out" && sha256sum -- *.tar.gz *.deb *.rpm >SHA256SUMS && cat SHA256SUMS)
+# The app for the terminal stays a small download.
+for package in "$out"/ferro-console[-_]"$version"*; do
+    size=$(stat -c %s "$package")
+    [ "$size" -lt 1000000 ] || { echo "${package##*/} has $size bytes, and 1 MB is the limit" >&2; exit 1; }
+done
+(cd "$out" && sha256sum -- *.tar.xz *.deb *.rpm >SHA256SUMS && cat SHA256SUMS)

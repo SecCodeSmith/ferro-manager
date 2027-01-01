@@ -56,7 +56,7 @@ Paths stay as `OsStr` bytes everywhere, including the journal, where they are st
 | Crate | Purpose |
 | --- | --- |
 | `rustix` | Safe access to Linux system calls |
-| `rusqlite` (bundled) | Journal |
+| `rusqlite` (with SQLite inside only on Windows) | Journal |
 | `thiserror` | Error types |
 | `tempfile` | Tests only |
 

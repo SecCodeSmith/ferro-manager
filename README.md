@@ -53,7 +53,7 @@ Fedora. The package is not signed, so Fedora has to be told to accept it:
 sudo dnf install --nogpgcheck ./ferro-*.x86_64.rpm
 ```
 
-Other Linux systems: unpack the `.tar.gz` file and start `ferro` or `ferro-console` in it.
+Other Linux systems: unpack the `.tar.xz` file and start `ferro` or `ferro-console` in it.
 
 Windows 10 and 11: start `ferro-…-setup.exe`. It needs no administrator. The installer is not signed, so Windows warns about an unknown publisher: choose **More info**, then **Run anyway**. Ferro is then in the Start menu. Only the terminal app is in `ferro-console-…-x86_64-windows.zip`.
 
@@ -64,7 +64,7 @@ git clone https://github.com/SecCodeSmith/ferro-manager.git
 cd ferro-manager
 ```
 
-Both apps need OpenSSL (`libssl-dev` on Debian and Ubuntu). The desktop app also needs GTK 4.12 or newer (`libgtk-4-dev`).
+Both apps need OpenSSL and, on Linux, SQLite (`libssl-dev` and `libsqlite3-dev` on Debian and Ubuntu). The desktop app also needs GTK 4.12 or newer (`libgtk-4-dev`).
 
 ```bash
 cargo run --release -p ferro-desktop

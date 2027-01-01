@@ -8,7 +8,7 @@ A release had only archives, one for each app. People had to put the files in pl
 
 ## What Changes
 
-- `ferro` holds both apps, as `.deb`, `.rpm` and `.tar.gz`.
+- `ferro` holds both apps, as `.deb`, `.rpm` and `.tar.xz`.
 - `ferro-console` holds only the app for the terminal, for computers without a desktop.
 - The packages bring a menu entry and an icon.
 
@@ -25,4 +25,4 @@ A release had only archives, one for each app. People had to put the files in pl
 
 ## Impact
 
-No new dependency in the apps. Building a release needs `rpm`.
+No new dependency in the apps. On Linux they use the SQLite of the system, like OpenSSL before. Building a release needs `rpm`.

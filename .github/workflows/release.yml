@@ -244,7 +244,7 @@ jobs:
             echo "| Windows 10 and 11 | \`ferro-$VERSION-x86_64-setup.exe\` | \`ferro-console-$VERSION-x86_64-windows.zip\` |"
             echo "| Ubuntu 24.04, Debian 13 or newer | \`ferro_${VERSION}_amd64.deb\` | \`ferro-console_${VERSION}_amd64.deb\` |"
             echo "| Fedora | \`ferro-$VERSION-1.x86_64.rpm\` | \`ferro-console-$VERSION-1.x86_64.rpm\` |"
-            echo "| Others, needs GTK 4.12 and OpenSSL 3 | \`ferro-$VERSION-x86_64-linux.tar.gz\` | \`ferro-console-$VERSION-x86_64-linux.tar.gz\` |"
+            echo "| Others, needs GTK 4.12, OpenSSL 3 and SQLite 3 | \`ferro-$VERSION-x86_64-linux.tar.xz\` | \`ferro-console-$VERSION-x86_64-linux.tar.xz\` |"
             echo
             echo "The installer for Windows is not signed, because a certificate costs money every year. So Windows warns about an unknown publisher: choose **More info**, and then **Run anyway**."
             echo

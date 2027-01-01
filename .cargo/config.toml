@@ -1,6 +1,22 @@
-# SQLite without the parts that Ferro never uses: text search, geometry, JSON and extensions.
+# Windows gets SQLite inside Ferro, without the parts that Ferro never uses: text search, geometry,
+# JSON and extensions. Linux uses the one of the system.
 [env]
 LIBSQLITE3_FLAGS = "-USQLITE_ENABLE_FTS3 -USQLITE_ENABLE_FTS3_PARENTHESIS -USQLITE_ENABLE_FTS5 -USQLITE_ENABLE_RTREE -USQLITE_ENABLE_DBSTAT_VTAB -USQLITE_ENABLE_STAT4 -USQLITE_ENABLE_LOAD_EXTENSION -USQLITE_SOUNDEX -DSQLITE_OMIT_LOAD_EXTENSION -DSQLITE_OMIT_JSON"
+
+# Small versions of the code that reads and protects keys. Files on their way to a server are
+# encrypted by OpenSSL, so nothing that takes time gets slower.
+[target.'cfg(all())']
+rustflags = [
+    '--cfg=aes_backend="soft"',
+    '--cfg=aes_compact',
+    '--cfg=chacha20_backend="soft"',
+    '--cfg=curve25519_dalek_backend="serial"',
+    '--cfg=poly1305_backend="soft"',
+    '--cfg=polyval_backend="soft"',
+    '--cfg=sha1_backend="soft"',
+    '--cfg=sha2_backend="soft"',
+    '--cfg=sha2_backend_soft="compact"',
+]
 
 # A shorter table for loading the program. It needs glibc 2.36 or newer.
 [target.x86_64-unknown-linux-gnu]
