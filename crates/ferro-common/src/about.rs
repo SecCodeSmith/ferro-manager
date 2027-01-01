@@ -79,7 +79,8 @@ mod tests {
     /// Scenario: Version, licence and notes
     #[test]
     fn pages() {
-        assert!(Page::Notes.text().starts_with(VERSION), "the newest notes are for {VERSION}");
+        // A person can write the notes of the next version before its release.
+        assert!(Page::Notes.text().lines().any(|line| line == VERSION), "no notes for {VERSION}");
         let licence = Page::Licence.text();
         assert!(licence.starts_with("MIT License\n\nCopyright (c) "));
         assert!(licence.contains("obtaining a copy of this software and associated"));

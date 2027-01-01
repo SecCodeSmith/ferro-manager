@@ -59,6 +59,15 @@ jobs:
         run: |
           Set-Service ssh-agent -StartupType Manual
           Start-Service ssh-agent
+      # Like on the computer of a person. Without it, moving between two drives is not tested.
+      - name: Make a Recycle Bin on the second drive
+        if: matrix.list == 'jobs'
+        shell: pwsh
+        run: |
+          Add-Type -AssemblyName Microsoft.VisualBasic
+          New-Item D:\first.txt -Value x | Out-Null
+          [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteFile('D:\first.txt', 'OnlyErrorDialogs', 'SendToRecycleBin')
+          if (-not (Test-Path 'D:\$Recycle.Bin')) { throw 'There is no Recycle Bin' }
       # The tests start it themselves. The server of Windows itself can log in only its own account.
       - name: Install an SSH server
         if: matrix.list != 'jobs'
@@ -86,7 +95,7 @@ jobs:
           {
             echo "### Tests of ${{ matrix.name }} on Windows"
             echo '```'
-            grep -aE 'left out: |^test .*FAILED|panicked at|^test result' "$RUNNER_TEMP/tests.txt" || echo "There is no output."
+            grep -aE 'left out: |skipped: |^test .*FAILED|panicked at|^test result' "$RUNNER_TEMP/tests.txt" || echo "There is no output."
             echo '```'
           } | tee -a "$GITHUB_STEP_SUMMARY"
 
