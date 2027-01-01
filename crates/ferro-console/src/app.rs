@@ -375,7 +375,8 @@ impl App {
         }
         match (key.code, key.modifiers) {
             (KeyCode::F(9), NONE) => self.open_menu(),
-            (KeyCode::Tab, NONE) => self.active = 1 - self.active,
+            (KeyCode::Tab, NONE) if writing => self.complete_line(),
+            (KeyCode::Tab, NONE | SHIFT) | (KeyCode::BackTab, _) => self.active = 1 - self.active,
             (KeyCode::Enter, ALT | CONTROL) => self.insert_selected_names(),
             (KeyCode::Enter, NONE) if writing => self.run_line(),
             (KeyCode::Enter, NONE) => self.open_entry(),

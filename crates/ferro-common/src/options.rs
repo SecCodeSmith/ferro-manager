@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::bindings::ChangedKeys;
 use crate::tools::archive::folder_outside;
+use crate::tools::favourites::Favourites;
 
 /// What happens with a name that is in use.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -97,6 +98,9 @@ pub struct Options {
     /// The keys that are not the default ones.
     #[serde(skip_serializing_if = "ChangedKeys::is_empty")]
     pub keys: ChangedKeys,
+    /// The folders that the person wants to find again.
+    #[serde(skip_serializing_if = "Favourites::is_empty")]
+    pub favourites: Favourites,
 }
 
 impl Default for Options {
@@ -120,6 +124,7 @@ impl Default for Options {
             stacked: false,
             folders: Vec::new(),
             keys: ChangedKeys::new(),
+            favourites: Favourites::new(),
         }
     }
 }
@@ -221,6 +226,7 @@ mod tests {
             colours: Colours::Light,
             folders: vec!["/srv".into(), "/home".into()],
             keys: ChangedKeys::from([("copy".into(), vec!["Ctrl+D".into()])]),
+            favourites: [("My web".into(), vec!["/srv".into(), "Web server".into()])].into(),
             ..Options::default()
         };
         options.save(&path).unwrap();
@@ -230,6 +236,7 @@ mod tests {
     }
 
     /// Scenario: Settings of another version
+    /// Scenario: Settings without favourites
     #[test]
     fn other_version() {
         let folder = folder("version");

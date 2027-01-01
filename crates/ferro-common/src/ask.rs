@@ -350,6 +350,11 @@ pub fn describe_host(trust: &Trust, host: &str) -> Option<(String, String)> {
     }
 }
 
+/// The note for a folder on a server that Ferro does not know any more.
+pub fn describe_missing_connection(name: &str) -> String {
+    format!("There is no saved connection {name}. Save it again with this name to open the folder.")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -332,6 +332,26 @@ impl App {
         }
     }
 
+    /// Opens a folder on a server by the name of its connection.
+    pub(super) fn open_on_server(self: &Rc<Self>, name: &str, path: PathBuf) {
+        // A server can be open without being saved.
+        let find = |c: &&Arc<Connection>| c.profile().name == name;
+        let open = self.connections.borrow().iter().find(find).map(|c| c.profile().clone());
+        let profile = match self.settings.find(name) {
+            Ok(saved) => saved.or(open),
+            Err(e) => return self.show_error("The connections cannot be read", &e),
+        };
+        let Some(profile) = profile else {
+            return self.show_note(&ask::describe_missing_connection(name), None);
+        };
+        if let Some(connection) = self.opened_as(&profile) {
+            return self.active_panel().open_place(Place::on(&connection, path));
+        }
+        let name = profile.name.clone();
+        self.open_connection(profile);
+        self.goal.replace(Some((name, path)));
+    }
+
     /// Opens a saved connection, or asks how to log in at a new address.
     pub(super) fn open_server(self: &Rc<Self>, name_or_address: &str) {
         match self.settings.find(name_or_address) {
@@ -402,10 +422,11 @@ impl App {
     }
 
     fn open_connection(self: &Rc<Self>, profile: Profile) {
+        // It can be left from connecting that was cancelled.
+        self.goal.take();
         if let Some(connection) = self.opened_as(&profile) {
-            let goal = self.goal.take().filter(|(goal, _)| *goal == profile.name);
-            let path = goal.map_or_else(|| connection.first_folder(), |(_, path)| path);
-            return self.active_panel().open_place(Place::on(&connection, path));
+            let place = Place::on(&connection, connection.first_folder());
+            return self.active_panel().open_place(place);
         }
         let app = Rc::clone(self);
         glib::spawn_future_local(async move {

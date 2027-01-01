@@ -1,5 +1,7 @@
 //! The command line below the panels.
 
+use ferro_common::tools::complete;
+
 use super::*;
 
 impl App {
@@ -8,6 +10,19 @@ impl App {
             let name = shell::quote_word(&format::name(&path));
             self.line.key(KeyEvent::from(KeyCode::End));
             self.line.insert(&format!("{name} "));
+        }
+    }
+
+    /// Completes the word before the cursor.
+    pub(super) fn complete_line(&mut self) {
+        // The note has the whole width of the screen, with a space on both sides.
+        let columns = self.hits.iter().map(|(area, _)| area.right()).max().unwrap_or(80);
+        let view = self.active_panel().view();
+        let (text, cursor) = (self.line.text(), self.line.cursor());
+        let done = complete::complete(text, cursor, &view, usize::from(columns).saturating_sub(2));
+        self.line.replace(&done.line, done.at);
+        if !done.note.is_empty() {
+            self.show_note(&done.note);
         }
     }
 

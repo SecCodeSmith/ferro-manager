@@ -1,6 +1,7 @@
 //! Opening files and folders, and moving the panels.
 
 use ferro_bridge::media;
+use ferro_common::tools::{Next, favourites};
 
 use super::*;
 
@@ -129,7 +130,7 @@ impl App {
         Ok(())
     }
 
-    /// Places on this computer, and the open connections.
+    /// Places on this computer, the open connections and the favourites.
     pub(super) fn show_places(&mut self, panel: usize) {
         self.active = panel;
         let mut places = vec![("Home".to_string(), Place::local(home()))];
@@ -137,13 +138,25 @@ impl App {
         for server in self.connections.iter().filter(|server| !server.is_lost()) {
             places.push((server.profile().name.clone(), Place::on(server, server.first_folder())));
         }
+        let favourites = favourites::list(&self.options.favourites);
         let rows = places.iter().map(|(name, place)| {
             let path = ask::path_text(place);
             (name.clone(), if *name == path { String::new() } else { path })
         });
-        let dialog = Dialog::new("Places", "").list(rows.collect(), 0);
+        let more = favourites.iter().map(|one| (one.name.clone(), one.describe()));
+        let dialog = Dialog::new("Places", "").list(rows.chain(more).collect(), 0);
         let dialog = dialog.close("Cancel", Look::Plain).button("Open", Look::Main, {
-            move |app, dialog| app.active_panel().open_place(places[dialog.chosen(0)].1.clone())
+            move |app, dialog| {
+                let at = dialog.chosen(0);
+                let next = match places.get(at) {
+                    Some((_, place)) => Next::Open(place.clone()),
+                    None => favourites[at - places.len()].open(),
+                };
+                match next {
+                    Next::Again(reason) => app.show_form_again(dialog, &reason),
+                    next => app.follow(next),
+                }
+            }
         });
         self.show_dialog(dialog.start());
     }

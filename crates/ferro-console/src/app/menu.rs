@@ -206,7 +206,6 @@ impl App {
             "about" => self.show_about(Page::Notes),
             other => match other.strip_prefix("saved::") {
                 Some(name) => {
-                    self.goal = None;
                     self.open_saved(name);
                 }
                 None => self.start_tool(other),

@@ -69,6 +69,17 @@ impl Input {
         self.insert(text);
     }
 
+    /// Bytes before the cursor.
+    pub fn cursor(&self) -> usize {
+        self.at
+    }
+
+    /// Another text, with the cursor after this many bytes.
+    pub fn replace(&mut self, text: &str, cursor: usize) {
+        self.set(text);
+        self.at = cursor;
+    }
+
     pub fn insert(&mut self, text: &str) {
         // A pasted line break must not press Enter.
         for c in text.chars() {

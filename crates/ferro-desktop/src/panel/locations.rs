@@ -39,23 +39,49 @@ impl Panel {
             }
         });
         for (name, icon, place) in self.list_locations() {
-            let row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-            row.append(&gtk::Image::from_icon_name(icon));
-            row.append(&gtk::Label::new(Some(&name)));
-            let button = gtk::Button::builder().child(&row).has_frame(false).build();
-            let (weak, popover) = (Rc::downgrade(self), popover.downgrade());
-            button.connect_clicked(move |_| {
-                if let Some(popover) = popover.upgrade() {
-                    popover.popdown();
+            let call = move |panel: &Rc<Self>| {
+                panel.open_place(place.clone());
+                panel.focus();
+            };
+            list.append(&self.build_place(&popover, &name, icon, call));
+        }
+        for one in self.favourites.borrow().iter().cloned() {
+            let (name, tip) = (one.name.clone(), one.describe());
+            let call = move |panel: &Rc<Self>| {
+                panel.focus();
+                if let Some(call) = &*panel.on_favourite.borrow() {
+                    call(&one);
                 }
-                if let Some(panel) = weak.upgrade() {
-                    panel.open_place(place.clone());
-                    panel.focus();
-                }
-            });
+            };
+            let button = self.build_place(&popover, &name, "starred-symbolic", call);
+            button.set_tooltip_text(Some(&tip));
             list.append(&button);
         }
         popover
+    }
+
+    /// A row of the list of places.
+    fn build_place(
+        self: &Rc<Self>,
+        popover: &gtk::Popover,
+        name: &str,
+        icon: &str,
+        call: impl Fn(&Rc<Self>) + 'static,
+    ) -> gtk::Button {
+        let row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+        row.append(&gtk::Image::from_icon_name(icon));
+        row.append(&gtk::Label::new(Some(name)));
+        let button = gtk::Button::builder().child(&row).has_frame(false).build();
+        let (weak, popover) = (Rc::downgrade(self), popover.downgrade());
+        button.connect_clicked(move |_| {
+            if let Some(popover) = popover.upgrade() {
+                popover.popdown();
+            }
+            if let Some(panel) = weak.upgrade() {
+                call(&panel);
+            }
+        });
+        button
     }
 
     /// The disks of this computer and the open servers.

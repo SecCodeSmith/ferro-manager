@@ -105,7 +105,7 @@ Both apps start with the same keys:
 
 | Key | Action |
 | --- | --- |
-| Tab | Switch the panel |
+| Tab | Switch the panel. With text in the command line it completes programs, files and folders |
 | Enter, Backspace | Open, go up |
 | Space or Insert | Select the item and go on |
 | +, -, * | Select or unselect by a pattern like `*.jpg`, invert |
@@ -124,6 +124,7 @@ Both apps start with the same keys:
 | Alt+F7 or Ctrl+F | Find files by name or by a text inside |
 | Ctrl+Z, Ctrl+J | Undo, history |
 | Ctrl+L, Ctrl+H | Type a path, show hidden files |
+| Ctrl+B | Favourite folders, also on servers: open, add or remove them |
 
 In the console app Alt+Enter puts the selected names into the command, and Alt+P and Alt+N bring back earlier commands. Commands have the whole terminal, so `vim` and `top` work. F3 uses the program in `PAGER`, and F4 the one in `VISUAL` or `EDITOR`. In the desktop app F4 opens the text editor of your desktop.
 

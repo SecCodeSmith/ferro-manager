@@ -60,8 +60,7 @@ impl App {
             Next::Open(place) => self.active_panel().open_place(place),
             Next::ShowItem(item) => self.active_panel().open_item(&item),
             Next::OpenSaved { server, path } => {
-                self.goal.replace(Some((server.clone(), path)));
-                self.open_saved(&server);
+                self.open_on_server(&server, path);
             }
             Next::Mark { here, other, note } => {
                 self.active_panel().mark(&here);
@@ -86,8 +85,9 @@ impl App {
                 self.show_renamed(&folder, names);
             }
             Next::Change(change, note) => {
-                self.change_options(change);
                 self.show_note(&note, None);
+                // It says so if the settings cannot be saved.
+                self.change_options(change);
             }
         }
     }
@@ -162,6 +162,8 @@ impl App {
                 }
             });
         }
+        // Without fields there would be a gap.
+        grid.grid.set_visible(first.is_some());
         if let Some(widget) = &first {
             sheet.focus_on(widget);
         }
