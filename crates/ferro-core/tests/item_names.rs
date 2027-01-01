@@ -4,7 +4,6 @@ mod common;
 
 use std::ffi::OsString;
 use std::fs;
-use std::os::unix::fs::{MetadataExt, symlink};
 use std::path::PathBuf;
 
 use common::*;
@@ -25,7 +24,7 @@ fn another_name() {
     let w = World::new();
     build_tree(&w.from.join("tree"), 3);
     write(w.from.join("a"), "x");
-    let _ = symlink("no such file", w.from.join("link"));
+    let _ = link_file("no such file", w.from.join("link"));
     for (old, new) in [("a", "b c.txt"), ("tree", "-other"), ("link", ".hidden")] {
         if gone(w.from.join(old)) {
             continue; // exFAT has no links
@@ -34,9 +33,9 @@ fn another_name() {
         let report = w.run(rename(&w, old, new));
         assert_eq!((report.done(), report.items.len()), (1, 1), "{report:#?}");
         let now = fs::symlink_metadata(w.from.join(new)).expect("new");
-        assert_eq!((now.len(), now.mode(), now.mtime()), {
+        assert_eq!((now.len(), details(&now), now.modified().expect("time")), {
             let old = &before.1;
-            (old.len(), old.mode(), old.mtime())
+            (old.len(), details(old), old.modified().expect("time"))
         });
         assert!(gone(w.from.join(old)));
         let history = w.engine().history(1).expect("history").remove(0);
@@ -66,7 +65,7 @@ fn name_in_use() {
     let w = World::new();
     write(w.from.join("a"), "a");
     write(w.from.join(".b"), "b");
-    let _ = symlink("no such file", w.from.join("broken"));
+    let _ = link_file("no such file", w.from.join("broken"));
     let before = snapshot(&w.from);
     for name in ["a", ".b", "broken"] {
         if gone(w.from.join(name)) {
@@ -126,7 +125,7 @@ fn create_and_undo_a_folder() {
     assert_eq!(report.done(), 1, "{report:#?}");
     let path = w.from.join("My folder");
     assert_eq!(report.items[0].target.as_ref(), Some(&path));
-    let mode = |path: &PathBuf| fs::metadata(path).expect("folder").mode();
+    let mode = |path: &PathBuf| details(&fs::metadata(path).expect("folder"));
     assert_eq!(mode(&path), mode(&w.root.join("usual")));
     assert_eq!(w.undo_last().done(), 1);
     assert!(gone(&path));

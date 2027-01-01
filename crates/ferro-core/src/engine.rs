@@ -5,22 +5,23 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError, mpsc};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use crate::error::Error;
+use crate::error::{Error, Reason};
 use crate::fsx::Probe;
 use crate::job::{Answer, Job, Options, Outcome, Progress, Report, Shared};
-use crate::journal::{JobLock, JobState, JobSummary, Journal, NewJob, xdg};
+use crate::journal::{JobLock, JobState, JobSummary, Journal, NewJob};
 use crate::plan::{self, Item, JobKind, Plan, Request, Status};
 use crate::recover::Known;
 use crate::trash::{self, TrashEntry};
 use crate::worker::{Worker, WorkerLinks};
-use crate::{recover, undo};
+use crate::{recover, sys, undo};
 
 /// Where Ferro keeps its own data.
 #[derive(Debug, Clone)]
 pub struct Config {
-    /// The folder of the journal, normally `~/.local/state/ferro`.
+    /// The folder of the journal, normally `~/.local/state/ferro` or `%LOCALAPPDATA%\Ferro`.
     pub state_dir: PathBuf,
-    /// The home trash, normally `~/.local/share/Trash`.
+    /// The home trash, normally `~/.local/share/Trash`. On Windows it is empty, and every drive
+    /// uses its Recycle Bin. A folder that is set there is used like one, for its own drive.
     pub home_trash: PathBuf,
     /// Stops for tests.
     #[doc(hidden)]
@@ -28,16 +29,12 @@ pub struct Config {
 }
 
 impl Config {
-    /// Uses the XDG folders of the current user.
+    /// Uses the folders of the current user: the XDG ones, or `%LOCALAPPDATA%` on Windows.
     pub fn from_env() -> Result<Self, Error> {
         let missing = || Error::Journal("the home folder is not known".into());
-        let state = xdg("XDG_STATE_HOME", ".local/state").ok_or_else(missing)?;
-        let data = xdg("XDG_DATA_HOME", ".local/share").ok_or_else(missing)?;
-        // Trash steps refuse links in folders, so a linked home folder is resolved here.
-        let data = std::fs::canonicalize(&data).unwrap_or(data);
         Ok(Self {
-            state_dir: state.join("ferro"),
-            home_trash: data.join("Trash"),
+            state_dir: sys::find_state_folder().ok_or_else(missing)?,
+            home_trash: sys::find_home_trash().ok_or_else(missing)?,
             probe: Probe::default(),
         })
     }
@@ -236,10 +233,10 @@ impl Engine {
         for id in journal.list_jobs_in_state(JobState::Running)? {
             let Some(lock) = JobLock::try_acquire(&self.config.state_dir, id)? else { continue };
             // It may have ended between the two calls.
-            if journal.read_job_state(id)? == Some(JobState::Running) {
-                recover::recover(&mut journal, &self.config.probe, id)?;
-            } else {
+            if journal.read_job_state(id)? != Some(JobState::Running) {
                 lock.release_and_remove();
+            } else if recover::find_path_on_missing_disk(&journal, id)?.is_none() {
+                recover::recover(&mut journal, &self.config.probe, id)?;
             }
         }
         let mut found = Vec::new();
@@ -265,6 +262,9 @@ impl Engine {
         let mut journal = self.open_journal()?;
         match journal.read_job_state(id)? {
             Some(JobState::Interrupted | JobState::Running) => {
+                if let Some(path) = recover::find_path_on_missing_disk(&journal, id)? {
+                    return Err(Error::Path { path, reason: Reason::NotFound });
+                }
                 // A job that stopped with an error was not checked yet, and checking again is safe.
                 recover::recover(&mut journal, &self.config.probe, id)?;
                 Ok((lock, journal))

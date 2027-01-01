@@ -2,7 +2,8 @@
 """Finds tests that a change removes, switches off or makes weaker.
 
   removed-tests.py BASE HEAD [--report FILE]   compares two commits, prints the number of findings
-  removed-tests.py --compiled FILE             compares the source with `cargo test -- --list`
+  removed-tests.py --compiled FILE...          compares the source with `cargo test -- --list`
+                                               from one or more systems
 
 A test that only moves to another file is not a finding. A renamed test is one: whether the new
 one checks the same is for a reader to say.
@@ -111,15 +112,20 @@ def report(base, head, found):
     return "\n".join(lines)
 
 
-def compare_compiled(listing):
+def compare_compiled(listings):
     """Tests that stand in the source and never run, for example in a file nobody includes."""
-    lines = Path(listing).read_text().splitlines()
-    # Examples in the documentation are listed with their line and have no name to look for.
-    compiled = Counter(
-        line.removesuffix(": test").split("::")[-1]
-        for line in lines
-        if line.endswith(": test") and " (line " not in line
-    )
+    found = Counter()
+    for listing in listings:
+        # Examples in the documentation are listed with their line and have no name to look for.
+        # Most tests are on every system, and some are only on one.
+        found |= Counter(
+            line.removesuffix(": test")
+            for line in Path(listing).read_text().splitlines()
+            if line.endswith(": test") and " (line " not in line
+        )
+    compiled = Counter()
+    for test, count in found.items():
+        compiled[test.split("::")[-1]] += count
     source = Counter()
     for path in git("ls-files", "-z", "--cached", "--others", "--exclude-standard").split("\0"):
         if path.endswith(".rs") and Path(path).exists():
@@ -137,7 +143,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("commits", nargs="*")
     parser.add_argument("--report")
-    parser.add_argument("--compiled")
+    parser.add_argument("--compiled", nargs="+")
     args = parser.parse_args()
     if args.compiled:
         return compare_compiled(args.compiled)

@@ -22,4 +22,6 @@ rustix = { version = "1.1.7", features = ["fs", "process"] }
 
 [target.'cfg(windows)'.dependencies]
 winapi-util = "0.1"
-winsafe = { version = "0.0.29", features = ["kernel"] }
+winsafe = { version = "0.0.29", features = ["advapi"] }
+# Reads and creates junctions. Without the default feature it does not raise its own rights.
+junction = { version = "2.1.0", default-features = false }

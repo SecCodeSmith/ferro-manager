@@ -1,0 +1,33 @@
+// The icon and the version inside ferro.exe and ferro-console.exe. package-windows.sh fills in
+// FERRO_NUMBER (0,1,2,0), FERRO_VERSION ("0.1.2"), FERRO_FILE and FERRO_ABOUT.
+
+1 ICON "ferro.ico"
+1 24 "ferro.manifest"
+
+1 VERSIONINFO
+FILEVERSION FERRO_NUMBER
+PRODUCTVERSION FERRO_NUMBER
+FILEFLAGSMASK 0x3F
+FILEFLAGS 0
+FILEOS 0x40004
+FILETYPE 1
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904B0"
+        BEGIN
+            VALUE "CompanyName", "SecCodeSmith"
+            VALUE "FileDescription", FERRO_ABOUT
+            VALUE "FileVersion", FERRO_VERSION
+            VALUE "InternalName", FERRO_FILE
+            VALUE "LegalCopyright", "MIT licence"
+            VALUE "OriginalFilename", FERRO_FILE
+            VALUE "ProductName", "Ferro"
+            VALUE "ProductVersion", FERRO_VERSION
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x409, 1200
+    END
+END

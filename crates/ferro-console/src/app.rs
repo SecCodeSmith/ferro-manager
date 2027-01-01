@@ -35,6 +35,7 @@ use ratatui::layout::{Position, Rect};
 use crate::dialog::{Dialog, moved};
 use crate::input::Input;
 use crate::panel::Panel;
+use crate::sys;
 pub use menu::OpenMenu;
 
 type Call = Box<dyn FnOnce(&mut App) + Send>;
@@ -347,7 +348,7 @@ impl App {
             (KeyCode::Char('p'), ALT) => self.recall_line(true),
             (KeyCode::Char('n'), ALT) => self.recall_line(false),
             (KeyCode::Char(' '), NONE) if !writing => self.active_panel().toggle_pick(0),
-            (KeyCode::Backspace, NONE) if !writing => self.active_panel().go_up(),
+            (KeyCode::Backspace, NONE) if !writing => self.go_up(),
             (KeyCode::Up | KeyCode::Down | KeyCode::PageUp | KeyCode::PageDown, NONE) => {
                 self.move_cursor(key.code);
             }

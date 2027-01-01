@@ -102,7 +102,7 @@ impl Pen<'_, '_> {
             let gap = room.saturating_sub(used + width(&row.key) + 1);
             let key = if chosen { Style::new() } else { Style::new().fg(c.soft) };
             let line = Line::from(vec![
-                Span::raw(if row.on { " ✓ " } else { "   " }),
+                Span::raw(format!(" {} ", if row.on { self.tick } else { " " })),
                 Span::raw(before),
                 Span::styled(first, if mark.is_some() { hot } else { Style::new() }),
                 Span::raw(rest),

@@ -1,6 +1,5 @@
 //! SSH keys in `~/.ssh`.
 
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
 use getrandom::SysRng;
@@ -9,7 +8,7 @@ use ssh_key::{Algorithm, HashAlg, LineEnding, PrivateKey, PublicKey};
 use zeroize::Zeroizing;
 
 use crate::error::Error;
-use crate::files;
+use crate::{files, sys};
 
 /// One key pair.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -135,7 +134,7 @@ impl Keys {
         if let Some(beside) = beside.filter(|b| b.key_data() == public.key_data()) {
             public.set_comment(beside.comment().clone());
         }
-        let mode = std::fs::metadata(path).ok()?.permissions().mode();
+        let exposed = sys::is_exposed(&std::fs::metadata(path).ok()?);
         Some(Key {
             name: path.file_name()?.to_string_lossy().into_owned(),
             path: path.into(),
@@ -144,19 +143,21 @@ impl Keys {
             comment: public.comment().as_str_lossy().to_owned(),
             public: public.to_openssh().ok()?.trim().to_string(),
             protected: private.as_ref().map(PrivateKey::is_encrypted),
-            exposed: mode & 0o077 != 0,
+            exposed,
         })
     }
 
     fn free_path(&self, name: &str) -> Result<PathBuf, Error> {
         let good = |c: char| c.is_alphanumeric() || "._-@+".contains(c);
         let used = ["config", "known_hosts", "authorized_keys", "environment", "rc"];
+        let folded = sys::fold_name(name);
         if name.is_empty()
             || name.starts_with(['.', '-'])
-            || name.ends_with(".pub")
+            || folded.ends_with(".pub")
             || name.len() > 200
             || !name.chars().all(good)
-            || used.contains(&name)
+            || used.contains(&folded.as_str())
+            || sys::check_target(Path::new(name)).is_err()
         {
             let text = "Use letters, numbers, dots, dashes and underscores for the file name.";
             return Err(Error::Invalid(text.into()));

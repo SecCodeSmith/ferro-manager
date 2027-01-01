@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use crate::fsx::{self, Ident};
 use crate::journal::{Op, Step, StepState};
 use crate::plan::{Action, Item, JobKind, Plan};
+use crate::sys;
 
 struct Undo<'a> {
     old: &'a [Item],
@@ -48,7 +49,7 @@ impl<'a> Undo<'a> {
                 return false;
             }
             if now.is_dir() {
-                let Ok(names) = fsx::list_names(&path) else { return false };
+                let Ok(names) = sys::list_names(&path) else { return false };
                 open.extend(names.into_iter().map(|name| path.join(name)));
             }
         }

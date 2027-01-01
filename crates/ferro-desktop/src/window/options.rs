@@ -2,6 +2,7 @@
 
 use std::rc::Rc;
 
+use ferro_common::ask::MOVE_TO_TRASH;
 use gtk::prelude::*;
 use gtk::{gdk, glib};
 
@@ -139,7 +140,7 @@ impl App {
         let fields: [(&str, Field); 4] = [
             ("Copy", |o| &mut o.confirm_copy),
             ("Move", |o| &mut o.confirm_move),
-            ("Move to trash", |o| &mut o.confirm_trash),
+            (MOVE_TO_TRASH, |o| &mut o.confirm_trash),
             ("Close Ferro", |o| &mut o.confirm_exit),
         ];
         let text = "Ferro always asks before it deletes permanently. It should also ask before:";

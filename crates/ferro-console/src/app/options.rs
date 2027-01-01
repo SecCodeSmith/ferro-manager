@@ -1,6 +1,6 @@
 //! The windows for settings.
 
-use ferro_common::ask::Look;
+use ferro_common::ask::{Look, MOVE_TO_TRASH};
 use ferro_common::options::{Conflict, Options};
 
 use super::App;
@@ -84,7 +84,7 @@ impl App {
             &[
                 ("Copy", |o| &mut o.confirm_copy),
                 ("Move", |o| &mut o.confirm_move),
-                ("Move to trash", |o| &mut o.confirm_trash),
+                (MOVE_TO_TRASH, |o| &mut o.confirm_trash),
                 ("Close Ferro", |o| &mut o.confirm_exit),
             ],
         );

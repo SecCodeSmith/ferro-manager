@@ -12,6 +12,12 @@ use ferro_remote::{Connection, Place, Trust};
 use crate::format;
 use crate::work::RunningJob;
 
+/// What the system calls its trash.
+pub const TRASH: &str = if cfg!(windows) { "the Recycle Bin" } else { "trash" };
+pub const MOVE_TO_TRASH: &str =
+    if cfg!(windows) { "Move to the Recycle Bin" } else { "Move to trash" };
+pub const REPLACE: &str =
+    if cfg!(windows) { "Replace, old to Recycle Bin" } else { "Replace, old to trash" };
 pub const NO_TRASH_ON_SERVER: &str = "A server has no trash.";
 pub const ONLY_CD_ON_SERVER: &str =
     "On a server only cd works. Commands can run only on this computer.";
@@ -74,7 +80,7 @@ pub fn describe_question(job: &dyn RunningJob, question: &Question) -> Ask {
                 vec![skip, ("Keep both", Look::Plain, Reply::Answer(Answer::KeepBoth))];
             if ends.have_trash() {
                 let replace = Reply::Answer(Answer::Overwrite);
-                buttons.push(("Replace, old to trash", Look::Main, replace));
+                buttons.push((REPLACE, Look::Main, replace));
             } else if source_info.kind == Kind::File && target_info.kind == Kind::File {
                 // No trash is used here, so the old file is really gone.
                 let replace = Reply::Answer(Answer::ReplacePermanently);
@@ -108,7 +114,7 @@ pub fn describe_question(job: &dyn RunningJob, question: &Question) -> Ask {
             vec![skip, ("Copy again", Look::Main, Reply::Answer(Answer::Retry))],
         ),
         Question::TrashUnavailable(path) => ask(
-            format!("{} cannot be moved to trash", format::name(path)),
+            format!("{} cannot be moved to {TRASH}", format::name(path)),
             "If you replace it, the old file is gone and undo cannot bring it back.",
             vec![
                 skip,
@@ -136,10 +142,19 @@ fn place_name(server: Option<&Arc<Connection>>, path: &Path) -> String {
     }
 }
 
+/// The whole path, as its computer writes it.
+pub fn path_text(place: &Place) -> String {
+    if place.is_local() {
+        place.path.display().to_string()
+    } else {
+        format::server_path(&place.path)
+    }
+}
+
 /// The whole path, after the name of the connection if there is one.
 pub fn place_path(place: &Place) -> String {
     match &place.server {
-        Some(server) => format!("{}: {}", server.profile().name, place.path.display()),
+        Some(server) => format!("{}: {}", server.profile().name, format::server_path(&place.path)),
         None => format::folder(&place.path),
     }
 }
@@ -171,7 +186,9 @@ fn describe_side(
         if larger { format!("{size}, larger") } else { size },
         if info.modified > other.modified { format!("{time}, newer") } else { time },
         match server {
-            Some(server) => format!("on {}, in {}", server.profile().name, folder.display()),
+            Some(server) => {
+                format!("on {}, in {}", server.profile().name, format::server_path(folder))
+            }
             None => format!("in {}", format::folder(folder)),
         },
     ]
@@ -276,6 +293,7 @@ pub fn describe_interrupted(job: &Interrupted) -> (String, String) {
     let word = match job.kind {
         JobKind::Copy => "A copy",
         JobKind::Move => "A move",
+        JobKind::Trash if cfg!(windows) => "Moving to the Recycle Bin",
         JobKind::Trash => "Moving to trash",
         JobKind::Delete => "A permanent delete",
         JobKind::Restore => "A restore",

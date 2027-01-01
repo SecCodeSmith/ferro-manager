@@ -19,6 +19,7 @@ use std::rc::{Rc, Weak};
 use std::sync::Arc;
 use std::time::Duration;
 
+use ferro_common::ask::{MOVE_TO_TRASH, TRASH};
 use ferro_common::bindings::Bindings;
 use ferro_common::text;
 use ferro_common::work::{About, ServerJob, find_target};
@@ -35,7 +36,7 @@ use crate::note::Note;
 use crate::options::Options;
 use crate::panel::Panel;
 use crate::sheet::{Look, Sheet, Sheets};
-use crate::{ask, format};
+use crate::{ask, format, system};
 
 type Command = fn(&Rc<App>);
 
@@ -99,8 +100,8 @@ pub fn open(app: &gtk::Application, folders: &[PathBuf]) {
             return show_start_error(app, &e);
         }
     };
-    let home = glib::home_dir();
-    let options_file = glib::user_config_dir().join("ferro/settings.toml");
+    let home = ferro_common::home();
+    let options_file = ferro_common::config_folder().join("settings.toml");
     let (options, damaged) = match Options::load(&options_file) {
         Ok(options) => (options, None),
         Err(reason) => (Options::default(), Some(reason)),
@@ -144,7 +145,7 @@ pub fn open(app: &gtk::Application, folders: &[PathBuf]) {
         menus: menu::Menus::new(),
         command: command::CommandLine::new(),
         connections: RefCell::default(),
-        settings: Settings::new(&glib::user_config_dir().join("ferro")),
+        settings: Settings::new(&ferro_common::config_folder()),
         keys: Keys::new(home.join(".ssh")),
         edited: RefCell::default(),
         saving: Cell::new(0),

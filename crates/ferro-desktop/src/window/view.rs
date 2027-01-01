@@ -1,7 +1,5 @@
 //! Looking into a file, and opening it in the editor of the person.
 
-use std::path::Path;
-
 use super::*;
 
 const ONLY_BEGINNING: &str = "The file is large. This is the first megabyte of it.";
@@ -73,20 +71,10 @@ impl App {
     fn open_in_editor(self: &Rc<Self>, file: &Place) {
         match &file.server {
             Some(server) => self.edit_server_file(Arc::clone(server), file.path.clone()),
-            None => match self.start_editor(&file.path) {
+            None => match system::start_editor(&file.path, &self.window) {
                 Ok(name) => self.show_note(&format!("Opened in {name}."), None),
                 Err(reason) => self.show_note(&reason, None),
             },
         }
-    }
-
-    /// Starts the program that the desktop uses for texts, and returns its name.
-    pub(super) fn start_editor(&self, path: &Path) -> Result<String, String> {
-        let editor = gio::AppInfo::default_for_type("text/plain", false);
-        let editor = editor.ok_or("No text editor was found. Install one to edit files.")?;
-        let context = WidgetExt::display(&self.window).app_launch_context();
-        let started = editor.launch(&[gio::File::for_path(path)], Some(&context));
-        started.map_err(|e| format!("The editor did not start: {e}"))?;
-        Ok(editor.name().into())
     }
 }

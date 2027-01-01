@@ -3,7 +3,7 @@
 use std::ffi::OsString;
 use std::path::PathBuf;
 
-use rustix::io::Errno;
+use crate::sys::{self, Errno};
 
 /// Something that stops a whole request or job.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -26,7 +26,7 @@ pub enum Error {
     #[error("{}: not a folder", .0.display())]
     TargetNotFolder(PathBuf),
     /// A name that no file can have.
-    #[error("“{}” cannot be a name: it is empty, a dot or two, or has a slash", .0.display())]
+    #[error("“{}” cannot be a name: {}", .0.display(), sys::BAD_NAME)]
     BadName(OsString),
     /// The new name belongs to another item.
     #[error("the name “{}” is already in use here", .0.display())]
@@ -125,7 +125,7 @@ impl From<Errno> for Reason {
             Errno::LOOP => Self::Redirected,
             Errno::XDEV => Self::OtherDisk,
             Errno::NOSPC | Errno::DQUOT => Self::Full,
-            other => Self::System(std::io::Error::from(other).to_string()),
+            other => Self::System(sys::describe(other)),
         }
     }
 }

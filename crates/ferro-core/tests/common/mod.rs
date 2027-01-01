@@ -1,11 +1,12 @@
 //! Helpers for all scenario tests.
 #![allow(dead_code, missing_docs)]
 
+#[cfg_attr(unix, path = "unix.rs")]
+#[cfg_attr(windows, path = "windows.rs")]
+mod system;
+
 use std::collections::BTreeMap;
-use std::ffi::OsStr;
 use std::fs;
-use std::os::unix::ffi::OsStrExt;
-use std::os::unix::fs::{MetadataExt, PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
@@ -13,6 +14,7 @@ use std::time::Duration;
 use ferro_core::{
     Answer, Config, Engine, Event, Job, Options, Plan, Probe, Question, Report, Request,
 };
+pub use system::*;
 use tempfile::TempDir;
 
 pub const EXDEV: i32 = 18;
@@ -45,7 +47,7 @@ impl World {
     }
 
     pub fn in_dir(dir: TempDir) -> Self {
-        let root = dir.path().canonicalize().expect("root");
+        let root = real_path(dir.path());
         let (from, to) = (root.join("from"), root.join("to"));
         fs::create_dir(&from).expect("from");
         fs::create_dir(&to).expect("to");
@@ -60,10 +62,12 @@ impl World {
     /// The target is on another file system. `None` if this machine has only one.
     pub fn two_disks() -> Option<Self> {
         let mut world = Self::new();
-        let base = std::env::var_os("FERRO_TEST_OTHER_DIR").unwrap_or("/dev/shm".into());
-        let other = tempfile::tempdir_in(base).ok()?;
-        let to = other.path().canonicalize().ok()?;
-        if fs::metadata(&to).ok()?.dev() == fs::metadata(&world.root).ok()?.dev() {
+        let Some(other) = other_disk() else {
+            eprintln!("skipped: no other disk");
+            return None;
+        };
+        let to = real_path(other.path());
+        if is_same_disk(&to, &world.root) {
             eprintln!("skipped: only one file system");
             return None;
         }
@@ -133,9 +137,7 @@ pub fn empty_disk_trash(config: &Config, to: &Path) {
     for entry in engine.trash(&[to.to_path_buf()]) {
         if entry.original.starts_with(to) && !entry.stored.starts_with(&config.home_trash) {
             let _ = fs::remove_dir_all(&entry.stored).or_else(|_| fs::remove_file(&entry.stored));
-            let mut info = entry.stored.file_name().expect("name").to_os_string();
-            info.push(".trashinfo");
-            let _ = fs::remove_file(entry.stored.with_file_name("../info").join(info));
+            let _ = fs::remove_file(info_of(&entry.stored));
         }
     }
 }
@@ -205,11 +207,11 @@ pub fn snapshot(dir: &Path) -> BTreeMap<PathBuf, (u32, Vec<u8>)> {
             let content = if meta.is_file() {
                 fs::read(&path).unwrap_or_default()
             } else if meta.is_symlink() {
-                fs::read_link(&path).expect("link").as_os_str().as_bytes().to_vec()
+                fs::read_link(&path).expect("link").into_os_string().into_encoded_bytes()
             } else {
                 Vec::new()
             };
-            (path.strip_prefix(dir).expect("inside").to_path_buf(), (meta.mode(), content))
+            (path.strip_prefix(dir).expect("inside").to_path_buf(), (details(&meta), content))
         })
         .collect()
 }
@@ -235,19 +237,10 @@ pub fn build_tree(root: &Path, seed: u64) {
     write(root.join("deep/er/two.bin"), bytes(seed, 300_000));
     write(root.join("deep/three.sh"), "#!/bin/sh\n");
     fs::create_dir(root.join("nothing inside")).expect("folder");
-    let _ = fs::write(root.join(OsStr::from_bytes(b"bad\xff name")), "bytes");
-    let _ = symlink("one.txt", root.join("link"));
-    let _ = symlink("/no/such/file", root.join("broken"));
-    let _ = fs::set_permissions(root.join("deep/three.sh"), PermissionsExt::from_mode(0o750));
-    let _ = fs::set_permissions(root.join("deep"), PermissionsExt::from_mode(0o711));
-}
-
-pub fn is_root() -> bool {
-    let root = rustix::process::geteuid().is_root();
-    if root {
-        eprintln!("skipped: root ignores permissions");
-    }
-    root
+    let _ = fs::write(root.join(odd_name("bad", " name")), "bytes");
+    let _ = link_file("one.txt", root.join("link"));
+    let _ = link_file("/no/such/file", root.join("broken"));
+    set_unusual_details(&root.join("deep/three.sh"), &root.join("deep"));
 }
 
 /// Runs `f` only once.

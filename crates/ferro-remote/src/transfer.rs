@@ -1,6 +1,6 @@
 //! Copying and moving between this computer and a server, and on a server.
 
-use std::collections::VecDeque;
+use std::collections::{HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 
@@ -124,7 +124,9 @@ impl Transfer {
             originals,
             always: on_conflict,
             items: Vec::new(),
+            written: HashSet::new(),
         };
+        let sources: Vec<_> = sources.into_iter().map(|path| from.with_path(path).path).collect();
         let target = target.path.clone();
         std::thread::spawn(move || worker.run(&sources, &target));
         Ok(Self { shared })
@@ -206,6 +208,8 @@ struct Worker {
     /// The answer for all conflicts.
     always: Option<Answer>,
     items: Vec<Item>,
+    /// The files written so far, where different names can mean the same file.
+    written: HashSet<PathBuf>,
 }
 
 /// What to do with a target name that is in use.
@@ -271,8 +275,9 @@ impl Worker {
             && !lock(&self.shared.control).cancelled
         {
             let info = self.from.read_info(source)?.ok_or(Reason::NotFound)?;
-            let target = folder.join(name);
-            if self.to.read_info(&target)?.is_none()
+            let target = self.to.join(folder, name);
+            if self.to.check_target(&target).is_ok()
+                && self.to.read_info(&target)?.is_none()
                 && self.to.rename_without_replacing(source, &target).is_ok()
             {
                 self.add_item(source.to_path_buf(), None, Some(info), None);
@@ -360,10 +365,15 @@ impl Worker {
                 }
             }
         };
-        let target = folder.join(source.file_name().ok_or(Reason::NotFound)?);
+        let target = self.to.join(&folder, source.file_name().ok_or(Reason::NotFound)?);
+        self.to.check_target(&target)?;
         match info.0.kind {
             Kind::Folder => self.copy_folder(&source, &info, target),
-            Kind::File => self.copy_file(&source, &info, &folder, target),
+            Kind::File => {
+                let copy = self.copy_file(&source, &info, &folder, target)?;
+                self.written.extend(self.to.find_stored_path(&copy));
+                Ok(copy)
+            }
             Kind::Link | Kind::Special if self.can_rename() => {
                 self.rename_other(&source, &info, target)
             }
@@ -440,7 +450,7 @@ impl Worker {
                 Err(reason) => return Err(reason),
             }
         }
-        let part = folder.join(make_name("part")?);
+        let part = self.to.join(folder, make_name("part")?.as_ref());
         let before = lock(&self.shared.progress).bytes_done;
         let result = self.copy_content(source, info, &part).and_then(|()| {
             loop {
@@ -456,7 +466,8 @@ impl Worker {
                         Err(reason) => return Err(reason),
                     },
                     Way::Replace(path) => {
-                        replace_in_steps(&*self.to, &part, path, &folder.join(make_name("old")?))?;
+                        let aside = self.to.join(folder, make_name("old")?.as_ref());
+                        replace_in_steps(&*self.to, &part, path, &aside)?;
                         return Ok(path.clone());
                     }
                 }
@@ -485,7 +496,7 @@ impl Worker {
         match way {
             Way::Use(path) => self.to.rename_without_replacing(source, path).map(|()| path.clone()),
             Way::Replace(path) => {
-                let aside = path.with_file_name(make_name("old")?);
+                let aside = self.to.beside(path, make_name("old")?.as_ref());
                 replace_in_steps(&*self.to, source, path, &aside).map(|()| path.clone())
             }
         }
@@ -508,7 +519,7 @@ impl Worker {
         info: &Info,
         copy: &Path,
     ) -> Result<(), Reason> {
-        let aside = source.with_file_name(make_name("old")?);
+        let aside = storage.beside(source, make_name("old")?.as_ref());
         storage.rename_without_replacing(source, &aside).map_err(explain_left_original)?;
         let check = || {
             let there = self.to.read_info(copy)?;
@@ -560,7 +571,7 @@ impl Worker {
         if !self.from.list_folder(&item.source)?.is_empty() {
             return Err(Reason::NotEmpty);
         }
-        let aside = item.source.with_file_name(make_name("old")?);
+        let aside = storage.beside(&item.source, make_name("old")?.as_ref());
         storage.rename_without_replacing(&item.source, &aside).map_err(explain_left_original)?;
         let check = || match self.to.read_info(copy)? {
             Some(_) => storage.remove_folder(&aside),
@@ -628,6 +639,15 @@ impl Worker {
             Answer::KeepBoth => {
                 find_free_path(&*self.to, target, info.0.kind == Kind::Folder).map(Way::Use)
             }
+            Answer::ReplacePermanently
+                if files
+                    && self
+                        .to
+                        .find_stored_path(target)
+                        .is_some_and(|path| self.written.contains(&path)) =>
+            {
+                Err(Reason::System("its name is the same here as that of an item before it".into()))
+            }
             Answer::ReplacePermanently if files => Ok(Way::Replace(target.into())),
             _ => Err(Reason::Chosen),
         }
@@ -652,5 +672,112 @@ impl Worker {
             }
             control = self.shared.changed.wait(control).unwrap_or_else(PoisonError::into_inner);
         }
+    }
+}
+
+/// A server that may run on any system and sends every name.
+#[cfg(all(test, windows))]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use std::time::SystemTime;
+
+    use ferro_core::FileInfo;
+
+    use super::*;
+    use crate::storage::{FileReader, LocalStorage, Storage};
+    use crate::sys::store_sent_name;
+
+    /// One folder with files. The content of each is its name.
+    struct Names(&'static [&'static str]);
+
+    struct Content(Vec<u8>);
+
+    impl FileReader for Content {
+        fn read_block(&mut self, buffer: &mut [u8]) -> Result<usize, Reason> {
+            buffer[..self.0.len()].copy_from_slice(&self.0);
+            Ok(std::mem::take(&mut self.0).len())
+        }
+    }
+
+    impl Names {
+        fn find(&self, path: &Path) -> Option<&'static str> {
+            let name = path.file_name()?;
+            self.0.iter().copied().find(|sent| *store_sent_name(sent) == *name)
+        }
+    }
+
+    impl Storage for Names {
+        fn read_info(&self, path: &Path) -> Result<Option<Info>, Reason> {
+            let (kind, size) = match self.find(path) {
+                Some(name) => (Kind::File, name.len() as u64),
+                None => (Kind::Folder, 0),
+            };
+            Ok(Some((FileInfo { kind, size, modified: SystemTime::UNIX_EPOCH }, 0o644)))
+        }
+    }
+
+    impl SourceStorage for Names {
+        fn list_folder(&self, path: &Path) -> Result<Vec<(PathBuf, Info)>, Reason> {
+            let paths = self.0.iter().map(|name| path.join(store_sent_name(name)));
+            paths.map(|path| Ok((path.clone(), self.read_info(&path)?.unwrap()))).collect()
+        }
+
+        fn open_file(&self, path: &Path) -> Result<Box<dyn FileReader>, Reason> {
+            Ok(Box::new(Content(self.find(path).unwrap().into())))
+        }
+    }
+
+    /// Copies the names into `parent/target`, and returns what is in `parent` and the report.
+    fn copy(names: &'static [&'static str]) -> (Vec<(String, String)>, Report) {
+        let parent = tempfile::tempdir().unwrap();
+        let target = parent.path().join("target");
+        std::fs::create_dir(&target).unwrap();
+        let shared = Arc::new(Shared::default());
+        let worker = Worker {
+            shared: Arc::clone(&shared),
+            from: Box::new(Names(names)),
+            to: Box::new(LocalStorage),
+            originals: None,
+            always: Some(Answer::ReplacePermanently),
+            items: Vec::new(),
+            written: HashSet::new(),
+        };
+        worker.run(&["/srv/odd".into()], &target);
+        let mut found = Vec::new();
+        for folder in [parent.path().to_path_buf(), target.clone(), target.join("odd")] {
+            for entry in std::fs::read_dir(folder).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_file() {
+                    let name = path.strip_prefix(parent.path()).unwrap().display().to_string();
+                    found.push((name, std::fs::read_to_string(path).unwrap()));
+                }
+            }
+        }
+        (found, lock(&shared.control).report.clone().unwrap())
+    }
+
+    /// Scenario: Name that Windows cannot store
+    #[test]
+    fn names_that_windows_cannot_store() {
+        let (found, report) =
+            copy(&["a:b", "good:stream", "CON", "nul.txt", "end.", "good ", "C:x", "good"]);
+        assert_eq!(found, [(r"target\odd\good".into(), "good".into())]);
+        assert_eq!((report.done(), report.failed()), (2, 7), "{report:?}");
+    }
+
+    /// Scenario: Name that Windows cannot store
+    #[test]
+    fn names_that_differ_only_in_case() {
+        let (found, report) = copy(&["a.txt", "A.txt", "b"]);
+        assert_eq!((found.len(), report.done(), report.failed()), (2, 3, 1), "{report:?}");
+    }
+
+    /// Scenario: Name that leads to another folder
+    #[test]
+    fn names_that_lead_to_another_folder() {
+        let (found, report) =
+            copy(&[r"..\evil", r"..\..\evil", r"x\..\..\evil", r"\evil", r"C:\evil", "good"]);
+        assert_eq!(found, [(r"target\odd\good".into(), "good".into())]);
+        assert_eq!((report.done(), report.failed()), (2, 5), "{report:?}");
     }
 }

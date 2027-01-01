@@ -4,6 +4,8 @@ use ferro_remote::Zeroizing;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::text::Span;
 
+use crate::sys::SEPARATORS;
+
 /// The columns that a text needs in the terminal.
 pub fn width(text: &str) -> usize {
     Span::raw(text).width()
@@ -90,7 +92,8 @@ impl Input {
         let other = key.modifiers.intersects(KeyModifiers::CONTROL | KeyModifiers::ALT);
         match key.code {
             KeyCode::Char('w') if control => {
-                let start = self.text[..self.at].trim_end().rfind([' ', '/']).map_or(0, |i| i + 1);
+                let ends_word = |c: char| c == ' ' || SEPARATORS.contains(&c);
+                let start = self.text[..self.at].trim_end().rfind(ends_word).map_or(0, |i| i + 1);
                 let start = if start == self.at { 0 } else { start };
                 self.text.replace_range(start..self.at, "");
                 self.at = start;

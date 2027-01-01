@@ -4,10 +4,12 @@
 mod common;
 
 use std::fs;
-use std::os::unix::fs::PermissionsExt;
+#[cfg(unix)]
 use std::process::Command;
 
-use common::{Server, run, text};
+#[cfg(unix)]
+use common::user;
+use common::{Server, local_mode, run, text};
 use ferro_remote::{Error, Keys, Login, Profile, Settings, Trust, connect};
 
 fn profile(name: &str) -> Profile {
@@ -30,7 +32,7 @@ fn save_change_remove() {
     assert_eq!(settings.load().unwrap(), []);
     settings.save(None, profile("Web")).unwrap();
     let key = Profile {
-        login: Login::Key("/home/anna/.ssh/id".into()),
+        login: Login::Key(dir.path().join("id")),
         folder: "/srv".into(),
         port: 2222,
         ..profile("backup")
@@ -40,8 +42,7 @@ fn save_change_remove() {
     assert!(matches!(settings.save(None, profile("Web")), Err(Error::Exists(_))));
     assert!(matches!(settings.save(Some("backup"), profile("Web")), Err(Error::Exists(_))));
     settings.save(Some("Web"), Profile { login: Login::Password, ..profile("Site") }).unwrap();
-    let mode = fs::metadata(folder.join("connections.toml")).unwrap().permissions().mode();
-    assert_eq!(mode & 0o777, 0o600);
+    assert_eq!(local_mode(&folder.join("connections.toml"), 0o600), 0o600);
     settings.remove("Site").unwrap();
     assert_eq!(settings.load().unwrap(), [key]);
     assert_eq!(fs::read_dir(&folder).unwrap().count(), 1, "no temporary file is left");
@@ -95,7 +96,7 @@ fn new_server() {
     assert_eq!(handshake.login("").err(), Some(Error::NotTrusted));
     handshake.accept().unwrap();
     let connection = handshake.login("").unwrap();
-    assert_eq!(connection.home(), server.path("home"));
+    assert_eq!(connection.home(), server.there("home"));
     assert!(fs::read_to_string(&hosts).unwrap().starts_with(&format!("{earlier}\n[127.0.0.1]:")));
     assert_eq!(*connect(&server.profile(), &server.ssh()).unwrap().trust(), Trust::Known);
     // OpenSSH agrees.
@@ -178,11 +179,12 @@ fn wrong_password() {
     assert!(matches!(handshake.login("surely wrong"), Err(Error::Refused(_))));
 }
 
+#[cfg(unix)]
 #[test]
 #[ignore = "run by ssh_agent, which prepares the agent"]
 fn agent_child() {
     let port = std::env::var("FERRO_TEST_PORT").unwrap().parse().unwrap();
-    let user = run("id", &["-un"]).trim().to_string();
+    let user = user();
     let profile = Profile { host: "127.0.0.1".into(), port, user, ..profile("Agent") };
     let ssh = std::env::var("FERRO_TEST_SSH").unwrap();
     let mut handshake = connect(&profile, ssh.as_ref()).unwrap();
@@ -191,6 +193,7 @@ fn agent_child() {
 }
 
 /// Scenario: SSH agent
+#[cfg(unix)]
 #[test]
 fn ssh_agent() {
     let server = Server::start();
@@ -226,6 +229,61 @@ fn ssh_agent() {
     agent.wait().unwrap();
     assert!(!empty.status.success());
     assert!(full.status.success(), "{}", String::from_utf8_lossy(&full.stdout));
+}
+
+/// Scenario: SSH agent
+#[cfg(windows)]
+#[test]
+fn ssh_agent() {
+    let server = Server::start();
+    let profile = Profile { login: Login::Agent, ..server.profile() };
+    let mut handshake = connect(&profile, &server.ssh()).unwrap();
+    handshake.accept().unwrap();
+    // The agent is a service of Windows, and every program uses the same one.
+    let has_agent = std::fs::read_dir(r"\\.\pipe\").is_ok_and(|mut pipes| {
+        pipes.any(|pipe| pipe.is_ok_and(|pipe| pipe.file_name() == "openssh-ssh-agent"))
+    });
+    if !has_agent {
+        assert!(matches!(handshake.login(""), Err(Error::Refused(_))));
+        return eprintln!("left out: the service ssh-agent does not run");
+    }
+    assert!(matches!(handshake.login(""), Err(Error::Refused(_))));
+    let windows = std::env::var("SystemRoot").unwrap();
+    let ssh_add = |option: &str| {
+        let mut command =
+            std::process::Command::new(format!(r"{windows}\System32\OpenSSH\ssh-add.exe"));
+        command.arg(option).arg(server.path("ssh/id_test")).status().unwrap().success()
+    };
+    assert!(ssh_add("-q"));
+    let result = handshake.login("");
+    assert!(ssh_add("-d"));
+    result.unwrap();
+}
+
+/// OpenSSH for Windows and editors there write both kinds of line ends.
+#[test]
+fn line_ends() {
+    let server = Server::start();
+    let key = server.host_key("ed25519").public;
+    let line = format!("[127.0.0.1]:{} {key}", server.port);
+    let other = format!("other.example {key}");
+    for text in [format!("{other}\r\n{line}\r\n"), format!("# mine\r\n\r\n{line}\n{other}")] {
+        fs::write(server.path("ssh/known_hosts"), text).unwrap();
+        assert_eq!(*connect(&server.profile(), &server.ssh()).unwrap().trust(), Trust::Known);
+    }
+    fs::write(server.path("ssh/known_hosts"), format!("{other}\r\n")).unwrap();
+    let mut handshake = connect(&server.profile(), &server.ssh()).unwrap();
+    assert_eq!(*handshake.trust(), Trust::New);
+    handshake.accept().unwrap();
+    assert_eq!(*connect(&server.profile(), &server.ssh()).unwrap().trust(), Trust::Known);
+    // A key file can have them as well.
+    let path = server.path("ssh/id_test");
+    let text = fs::read_to_string(&path).unwrap();
+    fs::write(&path, text.replace('\n', "\r\n")).unwrap();
+    assert_eq!(server.keys().list().unwrap().len(), 1);
+    if cfg!(windows) {
+        handshake.login("").unwrap();
+    }
 }
 
 #[test]

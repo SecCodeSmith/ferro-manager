@@ -1,14 +1,15 @@
 //! Where a panel is and where it can go: buttons for disks and servers, and the path.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::rc::Rc;
 use std::sync::Arc;
 
 use ferro_remote::{Connection, Place};
+use gtk::pango;
 use gtk::prelude::*;
-use gtk::{gio, glib, pango};
 
 use super::Panel;
+use crate::system;
 
 /// Name, icon and folder of a button.
 type Location = (String, &'static str, Place);
@@ -58,16 +59,10 @@ impl Panel {
 
     /// The disks of this computer and the open servers.
     fn list_locations(&self) -> Vec<Location> {
-        let local = |name: &str, icon, path: PathBuf| (name.to_string(), icon, Place::local(path));
-        let mut places = vec![
-            local("Home", "user-home-symbolic", glib::home_dir()),
-            local("File system", "drive-harddisk-symbolic", PathBuf::from("/")),
-        ];
-        for mount in gio::VolumeMonitor::get().mounts() {
-            if let Some(path) = mount.root().path() {
-                places.push(local(&mount.name(), "drive-removable-media-symbolic", path));
-            }
-        }
+        let home = ("Home".into(), "user-home-symbolic", Place::local(ferro_common::home()));
+        let disks = system::list_disks().into_iter();
+        let mut places = vec![home];
+        places.extend(disks.map(|(name, icon, path)| (name, icon, Place::local(path))));
         for server in &*self.servers.borrow() {
             let name = server.profile().name.clone();
             let place = Place::on(server, server.first_folder());
@@ -91,9 +86,11 @@ impl Panel {
         for (index, (name, icon, place)) in all.into_iter().enumerate() {
             let row = gtk::Box::new(gtk::Orientation::Horizontal, 6);
             row.append(&gtk::Image::from_icon_name(icon));
-            // The root of all files is known by its sign.
-            let text = if name == "File system" { "/" } else { &name };
-            let label = gtk::Label::builder().label(text).max_width_chars(16);
+            // Only a disk has a short name, not the folder of the person or a server.
+            let is_disk = place.is_local() && icon != "user-home-symbolic";
+            let text =
+                if is_disk { system::shorten_disk(&name, &place.path) } else { (&name).into() };
+            let label = gtk::Label::builder().label(&*text).max_width_chars(16);
             row.append(&label.ellipsize(pango::EllipsizeMode::End).build());
             let button = gtk::Button::builder().child(&row).focusable(false).build();
             button.set_tooltip_text(Some(&name));
@@ -133,7 +130,7 @@ impl Panel {
             let text = match step.file_name() {
                 _ if *step == home => start("Home"),
                 Some(name) => name.to_string_lossy().into_owned(),
-                None => start("File system"),
+                None => start(&system::name_root(step)),
             };
             if index > 0 {
                 let arrow = gtk::Label::builder().label("›").css_classes(["arrow"]).build();

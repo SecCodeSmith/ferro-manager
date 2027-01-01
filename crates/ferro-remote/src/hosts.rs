@@ -1,8 +1,6 @@
 //! Host keys: is this the server it claims to be?
 
-use std::fs::OpenOptions;
 use std::io::{Read, Seek, SeekFrom, Write};
-use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 
 use hmac::{Hmac, KeyInit, Mac};
@@ -11,7 +9,7 @@ use ssh_key::public::KeyData;
 use ssh_key::{HashAlg, PublicKey};
 
 use crate::error::Error;
-use crate::files;
+use crate::{files, sys};
 
 /// What is known about a host key.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -76,7 +74,7 @@ impl Known {
         let own = ssh.join("known_hosts");
         let host = format_host_name(host, port);
         let mut known = Self { keys: Vec::new(), revoked: Vec::new(), write_to: own.clone(), host };
-        for file in [own, "/etc/ssh/ssh_known_hosts".into()] {
+        for file in [own, sys::find_system_hosts()] {
             let text = match std::fs::read(&file) {
                 Ok(bytes) => String::from_utf8_lossy(&bytes).into_owned(),
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
@@ -133,8 +131,8 @@ impl Known {
             .to_openssh()
             .map_err(|e| Error::from_file_error(path, e))?;
         let write = || {
-            let mut options = OpenOptions::new();
-            let mut file = options.read(true).append(true).create(true).mode(0o600).open(path)?;
+            let mut options = sys::make_file_options(0o600);
+            let mut file = options.read(true).append(true).create(true).open(path)?;
             let mut text = format!("{} {}\n", self.host, line.trim());
             if file.seek(SeekFrom::End(0))? > 0 {
                 file.seek(SeekFrom::End(-1))?;

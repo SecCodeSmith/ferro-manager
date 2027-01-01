@@ -4,7 +4,6 @@
 mod common;
 
 use std::fs;
-use std::os::unix::fs::MetadataExt;
 use std::sync::mpsc;
 use std::time::Duration;
 
@@ -196,11 +195,10 @@ fn journal_is_created() {
     let w = World::new();
     write(w.from.join("a"), "the secret content");
     w.run(w.copy(&["a"]));
-    let mode = |path: &std::path::Path| fs::metadata(path).expect("meta").mode() & 0o777;
-    assert_eq!(mode(&w.config.state_dir), 0o700);
+    assert!(is_private(&w.config.state_dir));
     for path in walk(&w.config.state_dir) {
         if path.is_file() {
-            assert_eq!(mode(&path), 0o600, "{}", path.display());
+            assert!(is_private(&path), "{}", path.display());
             let data = fs::read(&path).expect("read");
             assert!(!data.windows(10).any(|part| part == b"the secret"));
         }

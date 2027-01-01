@@ -18,10 +18,11 @@
 //! # }
 //! ```
 //!
-//! The behaviour is specified in `openspec/changes/add-file-operations`.
+//! The behaviour is specified in `openspec/changes/add-file-operations`, and for Windows in
+//! `openspec/changes/add-windows`.
 
-#[cfg(not(target_os = "linux"))]
-compile_error!("ferro-core supports Linux only for now");
+#[cfg(not(any(target_os = "linux", windows)))]
+compile_error!("ferro-core supports Linux and Windows only for now");
 
 mod copy;
 mod engine;
@@ -31,6 +32,7 @@ mod job;
 mod journal;
 mod plan;
 mod recover;
+mod sys;
 mod trash;
 mod undo;
 mod worker;

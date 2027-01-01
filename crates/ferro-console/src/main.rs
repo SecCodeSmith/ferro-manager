@@ -10,6 +10,7 @@ mod panel;
 #[cfg(test)]
 #[path = "../../ferro-remote/tests/common/mod.rs"]
 mod server;
+mod sys;
 mod terminal;
 
 use std::process::ExitCode;
@@ -25,7 +26,7 @@ fn main() -> ExitCode {
     }
     // The folders stay right even if a relative one was given.
     let folders: Vec<_> =
-        folders.iter().filter_map(|path| std::fs::canonicalize(path).ok()).collect();
+        folders.iter().filter_map(|path| sys::find_folder(path.as_ref())).collect();
     let engine = match Config::from_env().and_then(Engine::open) {
         Ok(engine) => engine,
         Err(e) => {

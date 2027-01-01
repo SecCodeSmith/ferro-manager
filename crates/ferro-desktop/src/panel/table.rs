@@ -10,6 +10,7 @@ use gtk::{gio, glib, pango};
 use crate::format;
 use crate::list::Entry;
 use crate::options::Options;
+use crate::system;
 
 pub(super) fn entry_of(object: &impl IsA<glib::Object>) -> Ref<'_, Entry> {
     let boxed = object.upcast_ref::<glib::Object>().downcast_ref::<glib::BoxedAnyObject>();
@@ -64,12 +65,9 @@ fn choose_icon(entry: &Entry) -> gio::Icon {
     if entry.folder {
         return gio::ThemedIcon::new("folder-symbolic").upcast();
     }
-    let (kind, _) = gio::content_type_guess(Some(entry.shown.as_str()), None::<&[u8]>);
     // Only one-colour icons, so that the list stays calm in every icon theme.
-    let icon = gio::content_type_get_symbolic_icon(&kind);
-    let names = icon.downcast_ref::<gio::ThemedIcon>().map(|icon| icon.names()).unwrap_or_default();
-    let mut names: Vec<&str> =
-        names.iter().map(|name| name.as_str()).filter(|name| name.ends_with("-symbolic")).collect();
+    let names = system::choose_icons(&entry.shown);
+    let mut names: Vec<&str> = names.iter().map(String::as_str).collect();
     names.push("text-x-generic-symbolic");
     gio::ThemedIcon::from_names(&names).upcast()
 }

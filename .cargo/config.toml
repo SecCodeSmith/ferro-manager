@@ -5,3 +5,7 @@ LIBSQLITE3_FLAGS = "-USQLITE_ENABLE_FTS3 -USQLITE_ENABLE_FTS3_PARENTHESIS -USQLI
 # A shorter table for loading the program. It needs glibc 2.36 or newer.
 [target.x86_64-unknown-linux-gnu]
 rustflags = ["-Clink-arg=-Wl,-z,pack-relative-relocs"]
+
+# The runtime of Microsoft's compiler goes into the programs, because a fresh Windows does not have it.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-Ctarget-feature=+crt-static"]

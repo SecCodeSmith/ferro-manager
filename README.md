@@ -1,6 +1,6 @@
 # Ferro
 
-A light two-panel file manager for Linux, written in Rust. It has a desktop app (GTK 4) and a console app for the terminal. Both use a library that is built and tested not to lose files, even if it is killed in the middle of a job.
+A light two-panel file manager for Linux and Windows, written in Rust. It has a desktop app (GTK 4) and a console app for the terminal. Both use a library that is built and tested not to lose files, even if it is killed in the middle of a job.
 
 [![CI](https://github.com/SecCodeSmith/ferro-manager/actions/workflows/ci.yml/badge.svg)](https://github.com/SecCodeSmith/ferro-manager/actions/workflows/ci.yml) [![Licence: MIT](https://img.shields.io/badge/licence-MIT-0f766e)](LICENSE)
 
@@ -53,7 +53,9 @@ Fedora. The package is not signed, so Fedora has to be told to accept it:
 sudo dnf install --nogpgcheck ./ferro-*.x86_64.rpm
 ```
 
-Other systems: unpack the `.tar.gz` file and start `ferro` or `ferro-console` in it.
+Other Linux systems: unpack the `.tar.gz` file and start `ferro` or `ferro-console` in it.
+
+Windows 10 and 11: start `ferro-…-setup.exe`. It needs no administrator. The installer is not signed, so Windows warns about an unknown publisher: choose **More info**, then **Run anyway**. Ferro is then in the Start menu. Only the terminal app is in `ferro-console-…-x86_64-windows.zip`.
 
 ## Build it yourself
 
@@ -107,6 +109,10 @@ Press F9, S, Y to change keys: choose a command, press Enter, then press the new
 copy = ["F5", "Ctrl+D"]
 swap = []
 ```
+
+### On Windows
+
+The trash is the Recycle Bin, and the settings are in `%APPDATA%\Ferro`. A copy gets the permissions of its new folder. Hidden extra data of a file (alternate data streams) is lost without a message when the file is copied or moved to another drive, except the mark that it was downloaded.
 
 ## Servers
 

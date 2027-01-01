@@ -4,27 +4,24 @@
 mod common;
 
 use std::fs;
-use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
-use std::process::Command;
 
-use common::{Server, run, text};
+use common::{Server, local_mode, run, server_mode, set_mode, succeeds, text};
 use ferro_remote::{Authorized, Error, Keys};
-
-fn mode(path: &Path) -> u32 {
-    fs::metadata(path).unwrap().permissions().mode() & 0o777
-}
 
 /// `ssh-keygen` prints the public key if the passphrase is right.
 fn opens(path: &Path, passphrase: &str) -> bool {
-    let output = Command::new("ssh-keygen").args(["-y", "-P", passphrase, "-f"]).arg(path).output();
-    output.unwrap().status.success()
+    // OpenSSH refuses a key that others can read, and Wine cannot create it in another way.
+    if cfg!(windows) {
+        set_mode(path, 0o600);
+    }
+    succeeds("ssh-keygen", &["-y", "-P", passphrase, "-f", &text(path)])
 }
 
 /// Scenario: List keys
 #[test]
 fn list() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = common::make_root();
     let keys = Keys::new(dir.path().join(".ssh"));
     assert_eq!(keys.list().unwrap(), []);
     keys.create("b_plain", "", "").unwrap();
@@ -39,8 +36,7 @@ fn list() {
     fs::write(keys.folder().join("config"), "Host x\n").unwrap();
     fs::write(keys.folder().join("known_hosts"), "").unwrap();
     fs::create_dir(keys.folder().join("folder")).unwrap();
-    let open = fs::Permissions::from_mode(0o644);
-    fs::set_permissions(keys.folder().join("b_plain"), open).unwrap();
+    set_mode(&keys.folder().join("b_plain"), 0o644);
 
     let list = keys.list().unwrap();
     let seen: Vec<_> = list
@@ -49,7 +45,7 @@ fn list() {
         .collect();
     let expected = [
         ("a_safe", "Ed25519", Some(true), false),
-        ("b_plain", "Ed25519", Some(false), true),
+        ("b_plain", "Ed25519", Some(false), cfg!(unix)),
         ("c_rsa", "RSA", Some(false), false),
         ("d_ecdsa", "ECDSA", Some(false), false),
         ("e_old", "RSA", None, false),
@@ -65,10 +61,10 @@ fn list() {
 /// Scenario: Create a key
 #[test]
 fn create() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = common::make_root();
     let keys = Keys::new(dir.path().join(".ssh"));
     let key = keys.create("id_new", "anna@home", "blue whale").unwrap();
-    assert_eq!((mode(keys.folder()), mode(&key.path)), (0o700, 0o600));
+    assert_eq!((local_mode(keys.folder(), 0o700), local_mode(&key.path, 0o600)), (0o700, 0o600));
     assert!(opens(&key.path, "blue whale"));
     assert!(!opens(&key.path, "") && !opens(&key.path, "red whale"));
     let line = fs::read_to_string(keys.folder().join("id_new.pub")).unwrap();
@@ -81,7 +77,7 @@ fn create() {
 /// Scenario: Key name is in use
 #[test]
 fn name_in_use() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = common::make_root();
     let keys = Keys::new(dir.path());
     fs::write(dir.path().join("one"), "mine").unwrap();
     fs::write(dir.path().join("two.pub"), "mine").unwrap();
@@ -91,6 +87,12 @@ fn name_in_use() {
     for name in ["", "../x", "a b", "-f", ".hidden", "x.pub", "config", "authorized_keys"] {
         assert!(matches!(keys.create(name, "", ""), Err(Error::Invalid(_))), "{name}");
     }
+    // Windows uses these names for devices, and does not care about capital letters.
+    for name in
+        ["con", "NUL.txt", "end.", "Known_Hosts", "x.PUB"].into_iter().filter(|_| cfg!(windows))
+    {
+        assert!(matches!(keys.create(name, "", ""), Err(Error::Invalid(_))), "{name}");
+    }
     assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 2);
     assert_eq!(fs::read(dir.path().join("one")).unwrap(), b"mine");
 }
@@ -98,14 +100,14 @@ fn name_in_use() {
 /// Scenario: Import a key
 #[test]
 fn import() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = common::make_root();
     let from = dir.path().join("id_work");
     run("ssh-keygen", &["-q", "-t", "rsa", "-N", "pass", "-C", "work", "-f", &text(&from)]);
-    fs::set_permissions(&from, fs::Permissions::from_mode(0o644)).unwrap();
+    set_mode(&from, 0o644);
     let before = fs::read(&from).unwrap();
     let keys = Keys::new(dir.path().join(".ssh"));
     let key = keys.import(&from).unwrap();
-    assert_eq!((mode(&key.path), key.protected), (0o600, Some(true)));
+    assert_eq!((local_mode(&key.path, 0o600), key.protected), (0o600, Some(true)));
     assert!(opens(&key.path, "pass"));
     assert_eq!(key.comment, "work");
     assert_eq!(fs::read(&from).unwrap(), before);
@@ -116,7 +118,7 @@ fn import() {
 /// Scenario: Change a passphrase
 #[test]
 fn change_passphrase() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = common::make_root();
     let keys = Keys::new(dir.path());
     let path = keys.create("id", "", "old").unwrap().path;
     let before = fs::read(&path).unwrap();
@@ -124,7 +126,7 @@ fn change_passphrase() {
     assert_eq!(fs::read(&path).unwrap(), before);
     Keys::change_passphrase(&path, "old", "new").unwrap();
     assert!(opens(&path, "new") && !opens(&path, "old"));
-    assert_eq!(mode(&path), 0o600);
+    assert_eq!(local_mode(&path, 0o600), 0o600);
     Keys::change_passphrase(&path, "new", "").unwrap();
     assert!(opens(&path, "") && !Keys::is_protected(&path).unwrap());
     assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 2, "no temporary file is left");
@@ -140,7 +142,10 @@ fn allow() {
     let second = keys.create("second", "two words", "").unwrap();
     assert_eq!(connection.authorize_key(&first).unwrap(), Authorized::Added);
     let file = server.path("home/.ssh/authorized_keys");
-    assert_eq!((mode(&server.path("home/.ssh")), mode(&file)), (0o700, 0o600));
+    assert_eq!(
+        (server_mode(&server.path("home/.ssh"), 0o700), server_mode(&file, 0o600)),
+        (0o700, 0o600)
+    );
     fs::write(&file, format!("# mine\n{}", first.public.trim())).unwrap();
     for expected in [Authorized::Added, Authorized::AlreadyThere] {
         assert_eq!(connection.authorize_key(&second).unwrap(), expected);

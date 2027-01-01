@@ -3,7 +3,6 @@
 mod common;
 
 use std::fs;
-use std::os::unix::fs::PermissionsExt;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, mpsc};
 use std::time::{Duration, Instant};
@@ -150,15 +149,14 @@ fn cancel() {
 /// Scenario: One file cannot be read
 #[test]
 fn one_file_cannot_be_read() {
-    if is_root() {
-        return;
-    }
     let w = World::new();
     for i in 0..10 {
         write(w.from.join(format!("dir/{i}")), "x");
     }
     let secret = w.from.join("dir/4");
-    fs::set_permissions(&secret, PermissionsExt::from_mode(0o0)).expect("mode");
+    if forbid_reading(&secret).is_none() {
+        return;
+    }
     assert_eq!(w.plan(w.copy(&["dir"])).problems[0].path, secret);
     let report = w.run(w.copy(&["dir"]));
     assert_eq!((report.done(), report.failed()), (10, 1)); // nine files and the folder
@@ -170,12 +168,11 @@ fn one_file_cannot_be_read() {
 /// Scenario: Target folder cannot be written
 #[test]
 fn target_folder_cannot_be_written() {
-    if is_root() {
-        return;
-    }
     let w = World::new();
     write(w.from.join("a"), "x");
-    fs::set_permissions(&w.to, PermissionsExt::from_mode(0o555)).expect("mode");
+    if forbid_adding(&w.to).is_none() {
+        return;
+    }
     let result = w.engine().plan(w.copy(&["a"]));
     assert_eq!(result.err(), Some(Error::TargetNotWritable(w.to.clone())));
     assert_eq!(walk(&w.to).len(), 0);

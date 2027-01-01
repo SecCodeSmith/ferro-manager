@@ -1,7 +1,6 @@
 //! The settings of the app, in `settings.toml`.
 
 use std::io::Write;
-use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 
 use ferro_core::Answer;
@@ -129,10 +128,8 @@ impl Options {
         let text = toml::to_string(self).map_err(|e| e.to_string())?;
         let part = path.with_extension(format!("{}.part", std::process::id()));
         let write = || {
-            std::fs::create_dir_all(path.parent().unwrap_or(Path::new("/")))?;
-            let mut options = std::fs::OpenOptions::new();
-            let mut file =
-                options.write(true).create(true).truncate(true).mode(0o600).open(&part)?;
+            std::fs::create_dir_all(path.parent().unwrap_or(Path::new(crate::sys::ROOT)))?;
+            let mut file = crate::sys::create_private_file(&part)?;
             file.write_all(text.as_bytes())?;
             file.sync_all()?;
             std::fs::rename(&part, path)

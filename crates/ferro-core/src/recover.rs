@@ -4,12 +4,13 @@
 //! step here can be repeated, so a second recovery after a killed one ends the same way.
 
 use std::collections::HashSet;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use crate::error::{Error, Reason};
 use crate::fsx::{self, Ident, Probe, Renamed};
 use crate::journal::{JobState, Journal, Op, Step, StepState};
 use crate::plan::{Action, Item, Status};
+use crate::sys;
 use crate::trash;
 
 /// What an interrupted job already did, for continuing it.
@@ -33,6 +34,9 @@ fn exists(path: &Path) -> bool {
 /// An item that is still at `from` was not renamed. Without exclusive rename it can have both
 /// names for a moment; then only the old name is removed.
 fn was_renamed(from: &Path, to: &Path, ident: Option<&Ident>) -> bool {
+    if let Some(happened) = fsx::find_result_of_case_change(from, to) {
+        return happened;
+    }
     let (old, new) = (fsx::find_ident(from).ok().flatten(), fsx::find_ident(to).ok().flatten());
     match (old, new) {
         (Some(old), Some(new)) if old.same_object(&new) && !old.is_dir() => {
@@ -41,6 +45,18 @@ fn was_renamed(from: &Path, to: &Path, ident: Option<&Ident>) -> bool {
         (Some(old), _) => !ident.is_none_or(|ident| ident.unchanged(&old)),
         (None, _) => true,
     }
+}
+
+/// A path of an unfinished item whose disk is not connected. Its items would look removed, so the
+/// job has to wait for the disk.
+pub(crate) fn find_path_on_missing_disk(
+    journal: &Journal,
+    job: i64,
+) -> Result<Option<PathBuf>, Error> {
+    let items = journal.read_items(job)?.into_iter();
+    let pending = items.filter(|item| item.status == Status::Pending);
+    let mut paths = pending.flat_map(|item| [Some(item.source), item.target]).flatten();
+    Ok(paths.find(|path| !sys::is_disk_present(path)))
 }
 
 /// Brings the journal and the file system of a dead job together and marks it as interrupted.
@@ -100,7 +116,7 @@ impl InterruptedItem<'_> {
         // otherwise look like a finished rename to a second recovery.
         journal.write_waiting_facts(job)?;
         let saved = probe.hit("recover.saved", &self.item.source);
-        saved.map_err(|e| Error::Journal(e.to_string()))?;
+        saved.map_err(|e| Error::Journal(sys::describe(e)))?;
 
         if !in_place {
             self.put_back(&old_items, journal, probe);
@@ -187,7 +203,7 @@ impl InterruptedItem<'_> {
     fn remove_temporary_items(&self, journal: &mut Journal, probe: &Probe) {
         for step in self.open_steps().filter(|step| step.op == Op::Temp) {
             let _ = probe.hit("recover.temp", &step.a);
-            let _ = fsx::remove(&step.a, false);
+            let _ = fsx::remove_temporary(&step.a);
             let _ = probe.hit("recover.temp_removed", &step.a);
             journal.set_step_state(step.id, StepState::Reversed);
         }
@@ -204,8 +220,8 @@ fn is_placing(op: Op) -> bool {
 fn find_own_empty_folder(path: &Path, private: bool) -> Option<Ident> {
     fsx::find_ident(path).ok().flatten().filter(|found| {
         found.is_dir()
-            && (!private || found.mode & 0o777 == 0o700)
-            && fsx::list_names(path).is_ok_and(|names| names.is_empty())
+            && (!private || sys::is_private_folder(found))
+            && sys::list_names(path).is_ok_and(|names| names.is_empty())
     })
 }
 

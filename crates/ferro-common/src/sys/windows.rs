@@ -1,0 +1,62 @@
+use std::fs::{File, Metadata};
+use std::os::windows::fs::MetadataExt;
+use std::path::{Path, PathBuf};
+
+use winsafe::{GetDiskFreeSpaceEx, co};
+
+/// The folder that is always there.
+pub const ROOT: &str = "C:\\";
+
+/// `more` of Windows cannot go back and does not know UTF-8.
+pub const VIEWERS: &[&str] = &["less", "notepad"];
+/// `edit` is part of new versions of Windows 11 and works in the terminal.
+pub const EDITORS: &[&str] = &["edit", "notepad"];
+
+/// The folder for the settings of Ferro.
+pub fn config_folder() -> PathBuf {
+    let folder = std::env::var_os("APPDATA").map(PathBuf::from);
+    let folder = folder.filter(|path| path.is_absolute());
+    folder.unwrap_or_else(|| crate::home().join("AppData\\Roaming")).join("Ferro")
+}
+
+/// Creates or empties a file. Windows already keeps the folders of a person private.
+pub fn create_private_file(path: &Path) -> std::io::Result<File> {
+    File::create(path)
+}
+
+pub fn is_hidden(item: &Metadata) -> bool {
+    item.file_attributes() & co::FILE_ATTRIBUTE::HIDDEN.raw() != 0
+}
+
+/// The free bytes of the disk with this folder.
+pub fn read_free_space(folder: &Path) -> Option<u64> {
+    // A share needs the last `\`.
+    let folder = folder.join("");
+    let mut free = 0;
+    GetDiskFreeSpaceEx(Some(folder.to_str()?), Some(&mut free), None, None).ok()?;
+    Some(free)
+}
+
+/// A program of Windows itself. The whole path makes sure that no file in the shown folder is
+/// started instead.
+pub fn system_program(name: &str) -> PathBuf {
+    system_folder().join(name)
+}
+
+fn system_folder() -> PathBuf {
+    let windows = std::env::var_os("SystemRoot").map(PathBuf::from);
+    let windows = windows.filter(|path| path.is_absolute());
+    windows.unwrap_or_else(|| "C:\\Windows".into()).join("System32")
+}
+
+/// How the shell starts a program, if it is installed.
+pub fn find_program(name: &str) -> Option<String> {
+    let folders = std::env::var_os("PATH").unwrap_or_default();
+    let folders = std::iter::once(system_folder()).chain(std::env::split_paths(&folders));
+    let mut programs = folders.filter(|folder| folder.is_absolute()).map(|folder| {
+        let program = folder.join(format!("{name}.exe"));
+        program.is_file().then_some(program)
+    });
+    let program = programs.find_map(|program| program)?;
+    Some(crate::shell::quote_word(program.to_str()?))
+}

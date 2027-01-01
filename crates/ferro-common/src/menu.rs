@@ -16,6 +16,7 @@ const PANEL: &[&[Entry]] = &[
     ],
     &[("_Places…", "places"), ("_Go to folder", "go-to"), ("_Read again", "refresh")],
 ];
+const TO_TRASH: &str = if cfg!(windows) { "Move _to the Recycle Bin" } else { "Move to _trash" };
 const ACTIONS: &[&[Entry]] = &[
     &[
         ("_Copy to other panel", "copy"),
@@ -24,7 +25,7 @@ const ACTIONS: &[&[Entry]] = &[
         ("_New folder…", "new-folder"),
     ],
     &[("_View", "view"), ("_Edit", "edit")],
-    &[("Move to _trash", "trash"), ("_Delete permanently…", "delete")],
+    &[(TO_TRASH, "trash"), ("_Delete permanently…", "delete")],
     &[("_Undo", "undo"), ("_History…", "history"), ("_Pause or cancel…", "jobs")],
     &[("E_xit", "exit")],
 ];

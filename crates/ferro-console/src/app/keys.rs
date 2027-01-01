@@ -1,14 +1,15 @@
 //! The windows for SSH keys.
 
-use ferro_common::ask::Look;
+use ferro_common::ask::{Look, MOVE_TO_TRASH, TRASH};
 use ferro_common::home;
 use ferro_common::shell::resolve_folder;
 use ferro_core::Request;
 use ferro_remote::{Authorized, Key, Keys, Zeroizing};
 
 use super::App;
-use super::servers::{user, words};
+use super::servers::words;
 use crate::dialog::Dialog;
+use crate::sys;
 
 type KeyCommand = fn(&mut App, Key);
 
@@ -77,10 +78,10 @@ impl App {
                     somebody copies the file. Without one, leave both fields empty.";
         let free = |name: &&str| !self.keys.folder().join(name).exists();
         let name = ["id_ed25519", "id_ferro"].into_iter().find(free).unwrap_or_default();
-        let host = rustix::system::uname().nodename().to_string_lossy().into_owned();
+        let comment = format!("{}@{}", sys::read_user_name(), sys::read_host_name());
         let dialog = Dialog::new("New SSH key", text)
             .text("File name", name, "id_work")
-            .text("Comment", &format!("{}@{host}", user()), "")
+            .text("Comment", &comment, "")
             .secret("Passphrase")
             .secret("Once more")
             .button("Cancel", Look::Plain, |app, _| app.show_keys(None))
@@ -120,8 +121,8 @@ impl App {
         let Some(protected) = key.protected else {
             let text = format!(
                 "This key has an old format that Ferro can use, but not change. Convert it with \
-                 this command:\n\nssh-keygen -p -f ~/.ssh/{}",
-                key.name
+                 this command:\n\nssh-keygen -p -f {}",
+                sys::write_key_path(&key.path)
             );
             self.show_dialog(Dialog::new(&title, &text).button("Back", Look::Main, back).start());
             return;
@@ -190,13 +191,16 @@ impl App {
     }
 
     fn trash_key(&mut self, key: Key) {
-        let title = format!("Move {} to trash?", key.name);
-        let text = "Servers that accept only this key will not let you in. The private key stays \
-                    readable in the trash until you empty it.";
+        let title = format!("Move {} to {TRASH}?", key.name);
+        let text = format!(
+            "Servers that accept only this key will not let you in. The private key stays \
+             readable in {} until you empty it.",
+            if cfg!(windows) { TRASH } else { "the trash" }
+        );
         let (files, name) = (key.files(), key.name);
-        let dialog = Dialog::new(&title, text)
+        let dialog = Dialog::new(&title, &text)
             .button("Cancel", Look::Plain, move |app, _| app.show_keys(Some(&name)))
-            .button("Move to trash", Look::Danger, move |app, _| {
+            .button(MOVE_TO_TRASH, Look::Danger, move |app, _| {
                 app.plan_job(Request::Trash(files.clone()), files.clone());
             });
         self.show_dialog(dialog.start_safe());

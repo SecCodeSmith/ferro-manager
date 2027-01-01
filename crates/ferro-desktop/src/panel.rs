@@ -17,7 +17,7 @@ use gtk::{gdk, gio, glib, pango};
 use crate::list::{Shown, read_folder};
 use crate::options::Options;
 use crate::trail::Trail;
-use crate::{ask, format};
+use crate::{ask, format, shell};
 use table::{Table, entry_of, leads_up, up_entry};
 
 /// What to select after a folder was read.
@@ -211,6 +211,8 @@ impl Panel {
                 let text = address.text();
                 let home = panel.home();
                 let path = match text.strip_prefix('~') {
+                    // `D:` is a folder too on Windows.
+                    _ if cfg!(windows) => shell::resolve_folder(&text, &panel.path(), &home),
                     Some(rest) => home.join(rest.trim_start_matches('/')),
                     None => panel.path().join(text.as_str()),
                 };
@@ -251,7 +253,7 @@ impl Panel {
     pub fn home(&self) -> PathBuf {
         match &self.place.borrow().server {
             Some(server) => server.home().to_path_buf(),
-            None => glib::home_dir(),
+            None => ferro_common::home(),
         }
     }
 
@@ -431,7 +433,7 @@ impl Panel {
         if place.uses(old) {
             let next = match new {
                 Some(new) => Place::on(new, place.path),
-                None => Place::local(glib::home_dir()),
+                None => Place::local(ferro_common::home()),
             };
             self.show_place(next, Then::Top);
         }

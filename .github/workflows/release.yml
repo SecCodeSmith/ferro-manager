@@ -65,7 +65,7 @@ jobs:
       thorough: true
 
   build:
-    name: Build
+    name: Build for Linux
     # The release notes are inside the apps too.
     needs: [version, describe]
     runs-on: ubuntu-24.04
@@ -89,6 +89,72 @@ jobs:
           [ "$(scripts/ci/bump-version.py "$STEP")" = "$VERSION" ]
           scripts/ci/release-notes.py "$VERSION" description/notes.md
           scripts/ci/package.sh "$VERSION" dist
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: linux
+          path: dist
+          if-no-files-found: error
+
+  build-windows:
+    name: Build for Windows
+    needs: [version, describe]
+    runs-on: windows-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    steps:
+      # Otherwise Git changes the end of every line, and bash cannot read the scripts.
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/prepare
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: description
+          path: description
+      - name: Build
+        env:
+          STEP: ${{ inputs.step }}
+          VERSION: ${{ needs.version.outputs.version }}
+          PYTHONUTF8: 1
+        run: |
+          [ "$(python scripts/ci/bump-version.py "$STEP" | tr -d '\r')" = "$VERSION" ]
+          python scripts/ci/release-notes.py "$VERSION" description/notes.md
+          scripts/ci/package-windows.sh programs "$VERSION" dist
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows
+          path: dist
+          if-no-files-found: error
+
+  pack:
+    name: Put the downloads together
+    needs: [version, build, build-windows]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: linux
+          path: dist
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: windows
+          path: windows
+      - run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends nsis
+      - name: Make the installer and the checksums
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          (cd dist && sha256sum --check SHA256SUMS)
+          scripts/ci/package-windows.sh installer "$VERSION" windows
+          mv windows/*.exe windows/*.zip dist/
+          (cd dist && rm SHA256SUMS && sha256sum -- * > "$RUNNER_TEMP/sums" && mv "$RUNNER_TEMP/sums" SHA256SUMS && cat SHA256SUMS)
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: dist
@@ -134,8 +200,8 @@ jobs:
           github_token: ${{ github.token }}
           prompt: |
             Write the notes of release ${{ needs.version.outputs.version }} of Ferro, a
-            two-panel file manager for Linux with a desktop app and a console app, for the people
-            who use it.
+            two-panel file manager for Linux and Windows with a desktop app and a console app, for
+            the people who use it. If a change is only for one of the two systems, say so.
 
             - changes/commits.md: the commits since the last release
             - changes/details.md: the same with their text and files
@@ -171,13 +237,16 @@ jobs:
           {
             cat notes.md
             printf '\n## Download\n\n'
-            echo "For Linux on 64-bit PCs (x86-64), with glibc 2.39 or newer. **ferro** has both apps, for the desktop and for the terminal. **ferro-console** has only the one for the terminal, for computers without a desktop."
+            echo "For 64-bit PCs (x86-64) with Windows 10 or 11, or with Linux and glibc 2.39 or newer. **ferro** has both apps, for the desktop and for the terminal. **ferro-console** has only the one for the terminal, for computers without a desktop."
             echo
             echo "| | Both apps | Only the terminal |"
             echo "| --- | --- | --- |"
+            echo "| Windows 10 and 11 | \`ferro-$VERSION-x86_64-setup.exe\` | \`ferro-console-$VERSION-x86_64-windows.zip\` |"
             echo "| Ubuntu 24.04, Debian 13 or newer | \`ferro_${VERSION}_amd64.deb\` | \`ferro-console_${VERSION}_amd64.deb\` |"
             echo "| Fedora | \`ferro-$VERSION-1.x86_64.rpm\` | \`ferro-console-$VERSION-1.x86_64.rpm\` |"
             echo "| Others, needs GTK 4.12 and OpenSSL 3 | \`ferro-$VERSION-x86_64-linux.tar.gz\` | \`ferro-console-$VERSION-x86_64-linux.tar.gz\` |"
+            echo
+            echo "The installer for Windows is not signed, because a certificate costs money every year. So Windows warns about an unknown publisher: choose **More info**, and then **Run anyway**."
             echo
             echo "The README says how to install them. \`sha256sum --check --ignore-missing SHA256SUMS\` tells you if a download is damaged."
             if [ -n "$PREVIOUS" ]; then
@@ -194,7 +263,7 @@ jobs:
 
   publish:
     name: Tag and release
-    needs: [version, check, build, describe]
+    needs: [version, check, pack, describe]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:

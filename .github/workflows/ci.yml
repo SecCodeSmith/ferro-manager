@@ -51,10 +51,14 @@ jobs:
         run: cargo test --workspace --locked --no-fail-fast
         env:
           FERRO_KILL_RUNS: ${{ inputs.thorough && '1000' || '100' }}
-      - name: Every test in the source is compiled
-        run: |
-          cargo test --workspace --locked -- --list > "$RUNNER_TEMP/tests.txt"
-          scripts/ci/removed-tests.py --compiled "$RUNNER_TEMP/tests.txt"
+      - name: List the tests
+        run: cargo test --workspace --locked -- --list > tests-linux.txt
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: tests-linux
+          path: tests-linux.txt
+          if-no-files-found: error
+          retention-days: 3
       - name: Every scenario has a test
         run: scripts/check-scenarios.sh
 
@@ -135,11 +139,34 @@ jobs:
       - name: Install on fresh systems
         run: scripts/ci/test-packages.sh dist
 
+  windows:
+    name: Windows
+    uses: ./.github/workflows/windows.yml
+    with:
+      thorough: ${{ inputs.thorough || false }}
+
+  compiled:
+    name: Every test in the source is compiled
+    needs: [tests, windows]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: tests-*
+          merge-multiple: true
+          path: lists
+      # Some tests are only for one of the systems.
+      - run: scripts/ci/removed-tests.py --compiled lists/tests-linux.txt lists/tests-windows.txt
+
   # The one result to require in the settings of the main branch.
   all:
     name: All checks
     if: always()
-    needs: [style, tests, file-systems, specifications, dependencies, scripts, packages]
+    needs: [style, tests, file-systems, specifications, dependencies, scripts, packages, windows, compiled]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

@@ -1,6 +1,6 @@
 # Checked by cargo-deny in CI: known security holes, licences and where the code comes from.
 [graph]
-targets = ["x86_64-unknown-linux-gnu", "aarch64-unknown-linux-gnu"]
+targets = ["x86_64-unknown-linux-gnu", "aarch64-unknown-linux-gnu", "x86_64-pc-windows-msvc"]
 
 [advisories]
 unmaintained = "workspace"

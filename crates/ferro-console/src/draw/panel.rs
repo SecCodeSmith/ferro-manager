@@ -211,7 +211,8 @@ impl Pen<'_, '_> {
     fn draw_detail(&mut self, panel: &Panel, area: Rect) {
         if panel.rows() > 0 {
             let name = panel.entry(panel.cursor).map(describe_name);
-            let name = name.unwrap_or_else(|| "Folder above".into());
+            let above = if panel.place.parent().is_some() { "Folder above" } else { "Other disks" };
+            let name = name.unwrap_or_else(|| above.into());
             let room = usize::from(area.width).saturating_sub(2);
             self.draw_line(Line::from(format!(" {}", shorten(&name, room))), area);
         }

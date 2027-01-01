@@ -29,7 +29,7 @@ impl App {
 
     fn open_copy(&mut self, copy: WorkingCopy, program: &str) {
         let path = copy.local_path();
-        let line = format!("{program} {}", shell::quote_word(&path.to_string_lossy()));
+        let line = sys::write_line_for_copy(program, &shell::quote_word(&path.to_string_lossy()));
         self.outside = Some(Outside::Run(line, path.parent().unwrap_or(path).into()));
         self.opened = Some(copy);
     }

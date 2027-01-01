@@ -38,7 +38,7 @@ impl App {
                 Some(Err(e)) => return app.show_error(&format!("{name} cannot be opened"), &e),
                 None => return,
             };
-            match app.start_editor(copy.local_path()) {
+            match system::start_editor(copy.local_path(), &app.window) {
                 Ok(editor) => {
                     let text = format!("Opened in {editor}. {}", ask::SAVED_BY_ITSELF);
                     app.show_note(&text, None);
