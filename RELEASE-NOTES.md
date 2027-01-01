@@ -1,5 +1,38 @@
 # Release notes
 
+## 0.1.6
+
+Twelve new functions for everyday work, and the downloads for Linux are still a little smaller than before. There was no version 0.1.5.
+
+### New
+
+- Find files by name or by a text inside with Alt+F7, here and on servers.
+- Open `.zip`, `.tar`, `.7z` and `.rar` files like folders with Enter, and copy files out. Programs of your system unpack them, such as `unzip` and `7zip`.
+- Rename many files at once: select them, press F2 and write a pattern like `Holiday ##`. You see all new names first, and one Ctrl+Z brings the old ones back.
+- Select by a pattern with + and -, and invert with *. Ctrl+S jumps to a name while you type it.
+- Show only some files with F9, L, L, and compare the folders of both panels with F9, P, R.
+- Change permissions, owner and group with F9, A, S, and create links with F9, A, L.
+- Count the size of folders with F9, A, Z.
+- Keep your favourite folders with Ctrl+B, also on servers.
+- Tab completes programs and files in the command line.
+- Both apps are dark if the system is dark. F9, S, R still lets you choose light or dark.
+- Linux: the short commands `fe` for the terminal app and `fe-ui` for the desktop app.
+
+### Changed
+
+- With a text in the command line, Tab completes it. Shift+Tab always switches the panel.
+- Linux: Ferro now uses the SSH library of the system (libssh2). The `.deb` and `.rpm` packages install it if it is missing. With the archive, install libssh2 yourself if Ferro does not start.
+
+### Fixed
+
+- Linux: on KDE Plasma with the Breeze style, texts were too dark to read.
+
+### Good to know
+
+- Archives are only for reading, and ones with a password do not open.
+- Ctrl+Z cannot undo changed permissions, and nothing on a server.
+- Windows: the new functions passed the automatic checks, but nobody has tried them on a real computer yet.
+
 ## 0.1.4
 
 Ferro can now lend its connection to a server to other programs: VS Code, every program through a drive, and your browser or player. This is off at first. Press F9, S, S to switch it on.
