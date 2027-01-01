@@ -132,6 +132,10 @@ copy = ["F5", "Ctrl+D"]
 swap = []
 ```
 
+### Colours
+
+Ferro is dark if your system is dark, and changes together with it. F9, S, R sets light or dark for good. The terminal app looks at the system when it starts and when you come back to its window, but not over SSH.
+
 ### On Windows
 
 The trash is the Recycle Bin, and the settings are in `%APPDATA%\Ferro`. A copy gets the permissions of its new folder. Hidden extra data of a file (alternate data streams) is lost without a message when the file is copied or moved to another drive, except the mark that it was downloaded.

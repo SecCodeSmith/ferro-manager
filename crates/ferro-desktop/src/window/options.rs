@@ -8,9 +8,9 @@ use gtk::{gdk, glib};
 
 use super::connections::Form;
 use super::{App, weak_call};
-use crate::ask;
-use crate::options::{Conflict, Options};
+use crate::options::{Colours, Conflict, Options};
 use crate::sheet::{Look, Sheet};
+use crate::{ask, colours};
 
 type Field = fn(&mut Options) -> &mut bool;
 
@@ -49,11 +49,28 @@ impl App {
                 split.set_position(length / 2);
             });
         }
+        drop(options);
+        self.apply_colours();
+    }
+
+    fn apply_colours(&self) {
+        let dark = self.options.borrow().colours.is_dark(self.system_is_dark.get());
         if let Some(settings) = gtk::Settings::default()
-            && settings.is_gtk_application_prefer_dark_theme() != options.dark
+            && settings.is_gtk_application_prefer_dark_theme() != dark
         {
-            settings.set_gtk_application_prefer_dark_theme(options.dark);
+            settings.set_gtk_application_prefer_dark_theme(dark);
         }
+    }
+
+    pub(super) fn follow_system_colours(self: &Rc<Self>) {
+        let weak = Rc::downgrade(self);
+        let follower = colours::follow_system(&self.window, move |dark| {
+            if let Some(app) = weak.upgrade() {
+                app.system_is_dark.set(dark);
+                app.apply_colours();
+            }
+        });
+        let _ = self.follower.set(follower);
     }
 
     /// A window with check boxes. `more` adds other fields and returns how to read them.
@@ -166,8 +183,17 @@ impl App {
     }
 
     pub(super) fn show_colours(self: &Rc<Self>) {
-        let fields: [(&str, Field); 1] = [("Dark", |o| &mut o.dark)];
-        self.show_options("Colours", "", &fields, |_, _| Box::new(|_| {}));
+        self.show_options("Colours", "", &[], |sheet, now| {
+            let form = Form::new();
+            let ways = gtk::DropDown::from_strings(&Colours::NAMES);
+            ways.set_selected(now.colours.index() as u32);
+            form.add("Colours", &ways);
+            sheet.add(&form.grid);
+            sheet.focus_on(&ways);
+            Box::new(move |options| {
+                options.colours = Colours::from_index(ways.selected() as usize);
+            })
+        });
     }
 
     /// Asks before a job, if the person wants that, and then runs it.

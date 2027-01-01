@@ -29,3 +29,8 @@ pub fn home() -> PathBuf {
 pub fn config_folder() -> PathBuf {
     sys::config_folder()
 }
+
+/// Whether the system is dark, or nothing if it does not say.
+pub fn read_system_dark() -> Option<bool> {
+    sys::read_system_dark()
+}

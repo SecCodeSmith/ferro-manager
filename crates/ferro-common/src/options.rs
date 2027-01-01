@@ -19,6 +19,47 @@ pub enum Conflict {
     KeepBoth,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Colours {
+    /// Dark if the system is dark.
+    #[default]
+    System,
+    Light,
+    Dark,
+}
+
+impl Colours {
+    pub const NAMES: [&str; 3] = ["Like the system", "Light", "Dark"];
+    const ALL: [Self; 3] = [Self::System, Self::Light, Self::Dark];
+
+    /// The place in `NAMES`.
+    pub fn index(self) -> usize {
+        self as usize
+    }
+
+    pub fn from_index(index: usize) -> Self {
+        Self::ALL.get(index).copied().unwrap_or_default()
+    }
+
+    pub fn is_dark(self, system: bool) -> bool {
+        match self {
+            Self::System => system,
+            Self::Light => false,
+            Self::Dark => true,
+        }
+    }
+
+    /// The other colours. If the system has them too, Ferro follows it again.
+    pub fn switch(self, system: bool) -> Self {
+        match !self.is_dark(system) {
+            dark if dark == system => Self::System,
+            true => Self::Dark,
+            false => Self::Light,
+        }
+    }
+}
+
 /// Every setting. A missing one has its default value, so old files keep working.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, rename_all = "kebab-case")]
@@ -41,7 +82,10 @@ pub struct Options {
     /// VS Code, drives and players may use the servers that are open.
     pub share_servers: bool,
     // Colours
-    pub dark: bool,
+    pub colours: Colours,
+    /// How versions before 0.1.5 wrote it. Light was only the default there, and no wish.
+    #[serde(skip_serializing)]
+    dark: bool,
     // Layout
     pub key_bar: bool,
     /// One panel above the other.
@@ -69,6 +113,7 @@ impl Default for Options {
             confirm_trash: false,
             confirm_exit: false,
             share_servers: false,
+            colours: Colours::System,
             dark: false,
             key_bar: true,
             stacked: false,
@@ -120,7 +165,14 @@ impl Options {
     /// Reads the file. A missing file means the default values.
     pub fn load(path: &Path) -> Result<Self, String> {
         match std::fs::read_to_string(path) {
-            Ok(text) => toml::from_str(&text).map_err(|e| e.message().to_string()),
+            Ok(text) => {
+                let mut options: Self =
+                    toml::from_str(&text).map_err(|e| e.message().to_string())?;
+                if std::mem::take(&mut options.dark) && options.colours == Colours::System {
+                    options.colours = Colours::Dark;
+                }
+                Ok(options)
+            }
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Self::default()),
             Err(e) => Err(e.to_string()),
         }
@@ -162,7 +214,7 @@ mod tests {
         assert_eq!(Options::load(&path).unwrap(), Options::default());
         let options = Options {
             conflict: Conflict::KeepBoth,
-            dark: true,
+            colours: Colours::Light,
             folders: vec!["/srv".into(), "/home".into()],
             keys: ChangedKeys::from([("copy".into(), vec!["Ctrl+D".into()])]),
             ..Options::default()
@@ -179,9 +231,25 @@ mod tests {
         let folder = folder("version");
         let path = folder.join("settings.toml");
         std::fs::write(&path, "dark = true\nfrom-the-future = 3\n").unwrap();
-        let expected = Options { dark: true, ..Options::default() };
+        let expected = Options { colours: Colours::Dark, ..Options::default() };
         assert_eq!(Options::load(&path).unwrap(), expected);
         std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    /// Scenario: Choose the colours
+    #[test]
+    fn colours() {
+        use Colours::{Dark, Light, System};
+        for (index, colours) in [System, Light, Dark].into_iter().enumerate() {
+            assert_eq!((colours.index(), Colours::from_index(index)), (index, colours));
+        }
+        assert!(System.is_dark(true) && !System.is_dark(false));
+        assert!(Dark.is_dark(false) && !Light.is_dark(true));
+        for system in [false, true] {
+            let other = System.switch(system);
+            assert_eq!(other, if system { Light } else { Dark });
+            assert_eq!(other.switch(system), System);
+        }
     }
 
     /// Scenario: Damaged settings

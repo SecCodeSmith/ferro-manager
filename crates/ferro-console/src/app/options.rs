@@ -1,7 +1,7 @@
 //! The windows for settings.
 
 use ferro_common::ask::{Look, MOVE_TO_TRASH, SHARE_SERVERS, SHARING_TEXT};
-use ferro_common::options::{Conflict, Options};
+use ferro_common::options::{Colours, Conflict, Options};
 
 use super::App;
 use crate::dialog::Dialog;
@@ -112,6 +112,14 @@ impl App {
     }
 
     pub(super) fn show_colours(&mut self) {
-        self.show_options(Dialog::new("Colours", ""), &[("Dark", |o| &mut o.dark)]);
+        let names = Colours::NAMES.map(String::from).to_vec();
+        let dialog = Dialog::new("Colours", "")
+            .choice("Colours", names, self.options.colours.index())
+            .close("Cancel", Look::Plain)
+            .button("Save", Look::Main, |app, dialog| {
+                let colours = Colours::from_index(dialog.chosen(0));
+                app.change_options(|options| options.colours = colours);
+            });
+        self.show_dialog(dialog.start());
     }
 }

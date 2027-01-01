@@ -42,7 +42,7 @@ pub struct Abilities {
 }
 
 pub fn draw(frame: &mut Frame, app: &mut App, abilities: &Abilities) {
-    let theme = Theme::new(app.options.dark, abilities.exact_colours);
+    let theme = Theme::new(app.is_dark(), abilities.exact_colours);
     let colours = theme.files;
     let border = if abilities.round_corners { BorderType::Rounded } else { BorderType::Plain };
     let mut pen = Pen { frame, colours, border, tick: abilities.tick, hits: Vec::new() };

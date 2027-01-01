@@ -42,3 +42,49 @@ pub fn find_program(name: &str) -> Option<String> {
 pub fn find_folder(path: &Path) -> Option<PathBuf> {
     std::fs::canonicalize(path).or_else(|_| std::path::absolute(path)).ok()
 }
+/// Whether the desktop is dark. This asks the same service as browsers do, and can take a moment.
+/// Over SSH it would be the desktop of the wrong computer.
+pub fn read_system_dark() -> Option<bool> {
+    if std::env::var_os("SSH_CONNECTION").is_some() {
+        return None;
+    }
+    let (service, path) = ("org.freedesktop.portal.Desktop", "/org/freedesktop/portal/desktop");
+    let settings = "org.freedesktop.portal.Settings";
+    let question = ["org.freedesktop.appearance", "color-scheme"];
+    let run = |program: &str, arguments: &[&str]| {
+        let mut command = std::process::Command::new(program);
+        let output = command.args(arguments).args(question).stdin(std::process::Stdio::null());
+        let output = output.output().ok().filter(|output| output.status.success())?;
+        read_scheme(&String::from_utf8_lossy(&output.stdout))
+    };
+    let read = format!("{settings}.Read");
+    run("busctl", &["--user", "--timeout=5", "call", service, path, settings, "Read", "ss"])
+        .or_else(|| {
+            let place = ["--dest", service, "--object-path", path, "--method", &read];
+            run("gdbus", &[&["call", "--session", "--timeout=5"][..], &place].concat())
+        })
+}
+
+/// `v v u 1` or `(<<uint32 1>>,)`: 1 is dark and 2 is light. With 0 the person chose nothing.
+fn read_scheme(answer: &str) -> Option<bool> {
+    let mut numbers = answer.split(|c: char| !c.is_ascii_digit()).filter(|part| !part.is_empty());
+    match numbers.next_back()? {
+        "1" => Some(true),
+        "2" => Some(false),
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Scenario: The system is dark
+    #[test]
+    fn schemes() {
+        assert_eq!(read_scheme("v v u 1\n"), Some(true));
+        assert_eq!(read_scheme("(<<uint32 2>>,)\n"), Some(false));
+        assert_eq!(read_scheme("(<uint32 0>,)"), None);
+        assert_eq!(read_scheme(""), None);
+    }
+}

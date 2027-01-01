@@ -27,4 +27,4 @@ rustix = { version = "1.1.7", features = ["fs", "process"] }
 [target.'cfg(windows)'.dependencies]
 # Windows has no time zones with the names that jiff knows.
 jiff = { version = "1.1.1", default-features = false, features = ["tzdb-bundle-platform"] }
-winsafe = { version = "0.0.29", features = ["kernel"] }
+winsafe = { version = "0.0.29", features = ["advapi", "kernel"] }

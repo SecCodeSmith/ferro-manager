@@ -2,7 +2,7 @@ use std::fs::{File, Metadata};
 use std::os::windows::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 
-use winsafe::{GetDiskFreeSpaceEx, co};
+use winsafe::{GetDiskFreeSpaceEx, HKEY, RegistryValue, co};
 
 /// The folder that is always there.
 pub const ROOT: &str = "C:\\";
@@ -22,6 +22,20 @@ pub fn config_folder() -> PathBuf {
 /// Creates or empties a file. Windows already keeps the folders of a person private.
 pub fn create_private_file(path: &Path) -> std::io::Result<File> {
     File::create(path)
+}
+
+/// Whether the person chose dark apps in the settings of Windows.
+pub fn read_system_dark() -> Option<bool> {
+    let folder = "Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize";
+    let value = HKEY::CURRENT_USER.RegGetValue(
+        Some(folder),
+        Some("AppsUseLightTheme"),
+        co::RRF::RT_REG_DWORD,
+    );
+    match value.ok()? {
+        RegistryValue::Dword(light) => Some(light == 0),
+        _ => None,
+    }
 }
 
 pub fn is_hidden(item: &Metadata) -> bool {

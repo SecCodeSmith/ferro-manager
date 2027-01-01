@@ -20,6 +20,8 @@ pub struct Sheet {
     buttons: gtk::Box,
     safe: Option<gtk::Button>,
     focus: Option<gtk::Widget>,
+    /// A later button does not take the focus.
+    has_chosen_focus: bool,
     /// Enter in a text field presses it.
     main: Option<gtk::Button>,
 }
@@ -48,7 +50,15 @@ impl Sheet {
         buttons.add_css_class("buttons");
         buttons.set_halign(gtk::Align::End);
         root.append(&buttons);
-        Self { root, content, buttons, safe: None, focus: None, main: None }
+        Self {
+            root,
+            content,
+            buttons,
+            safe: None,
+            focus: None,
+            has_chosen_focus: false,
+            main: None,
+        }
     }
 
     pub fn add(&self, child: &impl IsA<gtk::Widget>) {
@@ -88,7 +98,7 @@ impl Sheet {
         if look == Look::Main {
             self.main = Some(button.clone());
         }
-        if self.focus.is_none() || look == Look::Main {
+        if !self.has_chosen_focus && (self.focus.is_none() || look == Look::Main) {
             self.focus = Some(button.clone().upcast());
         }
         button
@@ -134,8 +144,9 @@ impl Sheet {
         });
     }
 
-    /// Gives the focus to this widget at first. Call it after the buttons were added.
+    /// Gives the focus to this widget at first.
     pub fn focus_on(&mut self, widget: &impl IsA<gtk::Widget>) {
+        self.has_chosen_focus = true;
         self.focus = Some(widget.clone().upcast());
     }
 

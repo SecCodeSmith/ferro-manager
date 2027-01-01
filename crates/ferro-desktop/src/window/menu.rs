@@ -223,7 +223,10 @@ impl App {
     pub(super) fn run_command(self: &Rc<Self>, command: &str) {
         match command {
             "menus" => self.toggle_menu(),
-            "dark" => self.change_options(|options| options.dark = !options.dark),
+            "dark" => {
+                let system = self.system_is_dark.get();
+                self.change_options(|options| options.colours = options.colours.switch(system));
+            }
             "up" => self.active_panel().go_up(),
             "back" => self.active_panel().go_back(),
             "forward" => self.active_panel().go_forward(),

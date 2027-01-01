@@ -9,8 +9,8 @@ use std::time::Duration;
 use ferro_common::{format, shell};
 use ratatui::DefaultTerminal;
 use ratatui::crossterm::event::{
-    self, DisableBracketedPaste, DisableMouseCapture, EnableBracketedPaste, EnableMouseCapture,
-    Event, KeyEventKind,
+    self, DisableBracketedPaste, DisableFocusChange, DisableMouseCapture, EnableBracketedPaste,
+    EnableFocusChange, EnableMouseCapture, Event, KeyEventKind,
 };
 use ratatui::crossterm::terminal::{SetTitle, disable_raw_mode, enable_raw_mode, size};
 use ratatui::crossterm::{cursor, execute};
@@ -50,12 +50,12 @@ fn enter_app_mode(console: &Console) -> std::io::Result<DefaultTerminal> {
     console.prepare();
     // This also gives the terminal back after a crash.
     let terminal = ratatui::try_init()?;
-    execute!(stdout(), EnableMouseCapture, EnableBracketedPaste)?;
+    execute!(stdout(), EnableMouseCapture, EnableBracketedPaste, EnableFocusChange)?;
     Ok(terminal)
 }
 
 fn leave_app_mode(console: &Console) -> std::io::Result<()> {
-    execute!(stdout(), DisableBracketedPaste, DisableMouseCapture)?;
+    execute!(stdout(), DisableFocusChange, DisableBracketedPaste, DisableMouseCapture)?;
     ratatui::try_restore()?;
     execute!(stdout(), cursor::Show)?;
     console.give_back_keys();
@@ -70,6 +70,7 @@ fn follow(
 ) -> std::io::Result<()> {
     let (abilities, mut events) = (sys::read_abilities(), Events::new());
     let mut title = String::new();
+    app.look_at_system_colours();
     while !app.is_done() {
         app.update();
         if !sys::is_there(end) {
@@ -95,6 +96,8 @@ fn follow(
                     Event::Key(key) if key.kind != KeyEventKind::Release => app.handle_key(key),
                     Event::Mouse(mouse) => app.handle_mouse(mouse),
                     Event::Paste(text) => app.paste(&text),
+                    // The colours are changed in another window.
+                    Event::FocusGained => app.look_at_system_colours(),
                     _ => {}
                 }
                 if app.is_waiting_for_terminal() {

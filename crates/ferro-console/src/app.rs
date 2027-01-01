@@ -111,6 +111,7 @@ pub struct App {
     /// Edited files that wait for a new connection to their server.
     unsaved: Vec<WorkingCopy>,
     calls: (Sender<Call>, Receiver<Call>),
+    system_is_dark: bool,
     /// Calls that have not come back yet.
     waiting: usize,
     watched: Instant,
@@ -152,6 +153,7 @@ impl App {
             saving: 0,
             unsaved: Vec::new(),
             calls: channel(),
+            system_is_dark: false,
             waiting: 0,
             watched: Instant::now(),
             closing: false,
@@ -220,6 +222,17 @@ impl App {
             self.watched = Instant::now();
             self.panels.iter_mut().for_each(Panel::refresh_if_changed);
         }
+    }
+
+    /// Finds out whether the system is dark. The answer comes later.
+    pub fn look_at_system_colours(&mut self) {
+        self.run_in_background(ferro_common::read_system_dark, |app, dark| {
+            app.system_is_dark = dark.unwrap_or(false);
+        });
+    }
+
+    pub fn is_dark(&self) -> bool {
+        self.options.colours.is_dark(self.system_is_dark)
     }
 
     /// How long the app can sleep if no key is pressed.

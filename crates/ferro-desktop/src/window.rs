@@ -15,7 +15,7 @@ mod sharing;
 mod title;
 mod view;
 
-use std::cell::{Cell, RefCell};
+use std::cell::{Cell, OnceCell, RefCell};
 use std::path::PathBuf;
 use std::rc::{Rc, Weak};
 use std::sync::Arc;
@@ -40,7 +40,7 @@ use crate::note::Note;
 use crate::options::Options;
 use crate::panel::Panel;
 use crate::sheet::{Look, Sheet, Sheets, paragraph};
-use crate::{ask, format, slow, system};
+use crate::{ask, colours, format, slow, system};
 
 type Command = fn(&Rc<App>);
 
@@ -51,6 +51,9 @@ struct App {
     active: Cell<usize>,
     options: RefCell<Options>,
     options_file: PathBuf,
+    system_is_dark: Cell<bool>,
+    /// Tells about new colours of the system as long as it is kept.
+    follower: OnceCell<colours::Follower>,
     split: gtk::Paned,
     key_bar: gtk::Box,
     sheets: Rc<Sheets>,
@@ -147,6 +150,8 @@ pub fn open(app: &gtk::Application, opening: &Opening) {
         active: Cell::new(0),
         options: RefCell::new(options),
         options_file,
+        system_is_dark: Cell::new(false),
+        follower: OnceCell::new(),
         split,
         key_bar: gtk::Box::new(gtk::Orientation::Horizontal, 3),
         sheets,
@@ -179,6 +184,7 @@ pub fn open(app: &gtk::Application, opening: &Opening) {
     page.append(&this.command.row);
     page.append(&this.key_bar);
     this.connect_signals();
+    this.follow_system_colours();
     this.apply_options();
     window.present();
     this.activate_panel(0);
