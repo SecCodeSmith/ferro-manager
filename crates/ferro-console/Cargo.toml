@@ -15,8 +15,14 @@ ferro-common = { path = "../ferro-common" }
 ferro-core = { path = "../ferro-core" }
 ferro-remote = { path = "../ferro-remote" }
 ratatui = { version = "0.30.2", default-features = false, features = ["crossterm"] }
-rustix = { version = "1.1.7", features = ["event", "process", "system"] }
-signal-hook = "0.3.18"
 
 [dev-dependencies]
 tempfile = "3.27.0"
+
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "1.1.7", features = ["event", "process", "system"] }
+signal-hook = "0.3.18"
+
+[target.'cfg(windows)'.dependencies]
+winapi-util = "0.1"
+winsafe = { version = "0.0.29", features = ["kernel"] }
