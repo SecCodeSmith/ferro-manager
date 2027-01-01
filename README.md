@@ -24,6 +24,10 @@ A light two-panel file manager for Linux, written in Rust. It has a desktop app 
 <td width="50%"><a href="docs/view.png"><img src="docs/view.png" alt="A text file in the viewer"></a><br><b>A look into a file</b> with F3</td>
 </tr>
 <tr>
+<td width="50%"><a href="docs/server-delete.png"><img src="docs/server-delete.png" alt="The question before deleting on a server"></a><br><b>Move and delete on servers,</b> with the exact number first</td>
+<td width="50%"><a href="docs/closing.png"><img src="docs/closing.png" alt="The question about an open file when Ferro closes"></a><br><b>Edit files on servers.</b> Ferro asks before it closes</td>
+</tr>
+<tr>
 <td width="50%"><a href="docs/dark.png"><img src="docs/dark.png" alt="The desktop app in dark colours"></a><br><b>Dark colours</b></td>
 <td width="50%"><a href="docs/console-menu.png"><img src="docs/console-menu.png" alt="The open Actions menu in the console app"></a><br><b>The same menus in the terminal</b></td>
 </tr>
