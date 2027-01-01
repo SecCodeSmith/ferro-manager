@@ -5,7 +5,7 @@ use ferro_common::menu::{MENUS, OTHER_KEYS, letter};
 use ratatui::crossterm::event::{KeyCode, KeyEvent};
 
 use super::folders::NO_EDITOR;
-use super::{App, Outside, text};
+use super::{App, Outside, archive, text};
 use crate::dialog::{Dialog, moved};
 use crate::panel::{Panel, Sort};
 use ferro_common::ask::Look;
@@ -145,6 +145,10 @@ impl App {
     }
 
     pub(super) fn run_command(&mut self, command: &str) {
+        let other = &self.panels[1 - self.active].place;
+        if archive::refuses(command, &self.panels[self.active].place, other) {
+            return self.show_note(archive::ONLY_READ);
+        }
         let (sort, reverse) = (self.active_panel().sort, self.active_panel().reverse);
         match command {
             "link" => self.show_address_form(""),

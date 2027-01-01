@@ -18,6 +18,7 @@ use std::process::ExitCode;
 
 use ferro_bridge::Sharing;
 use ferro_common::arguments::{self, Request};
+use ferro_common::tools::archive;
 use ferro_core::{Config, Engine};
 
 fn main() -> ExitCode {
@@ -55,7 +56,10 @@ fn main() -> ExitCode {
     if let Some(server) = &opening.server {
         app.open_server(server);
     }
-    match terminal::run(app) {
+    archive::remove_leftovers(&state);
+    let result = terminal::run(app);
+    archive::close(&state);
+    match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             eprintln!("Ferro cannot use this terminal: {e}");

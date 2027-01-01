@@ -822,6 +822,75 @@ fn move_and_delete_on_server() {
     assert_eq!(test.app.note(), Some("Deleted folder permanently."));
 }
 
+/// Scenario: Take files out of an archive
+#[cfg(unix)]
+#[test]
+fn archives() {
+    let mut test = Test::new();
+    let folder = test.root.join("from");
+    fs::write(folder.join("photos/p.txt"), "p").unwrap();
+    let tar = std::process::Command::new("tar")
+        .current_dir(&folder)
+        .args(["-cf", "x.tar", "photos", "b.txt"])
+        .status();
+    assert!(tar.unwrap().success());
+    test.app.panels[0].refresh();
+    test.settle();
+
+    test.on("x.tar");
+    test.keys(&[KeyCode::Enter]);
+    let screen = test.screen();
+    assert!(screen.contains("from/x.tar ") && !screen.contains("state"), "{screen}");
+    test.on("photos");
+    for key in [KeyCode::F(2), KeyCode::F(4), KeyCode::F(6), KeyCode::F(7), KeyCode::F(8)] {
+        test.keys(&[key]);
+        assert_eq!(test.app.note(), Some(archive::ONLY_READ), "{key}");
+        assert!(test.app.dialogs.is_empty());
+        test.app.note = None;
+    }
+    // The menus lead to the same place.
+    test.keys(&[KeyCode::F(9)]);
+    test.type_text("ad");
+    assert_eq!(test.app.note(), Some(archive::ONLY_READ));
+    test.keys(&[KeyCode::F(5)]);
+    assert_eq!(test.read("to/photos/p.txt"), "p");
+
+    // The archive in the other panel is no target.
+    test.keys(&[KeyCode::Tab]);
+    test.on("photos");
+    for key in [KeyCode::F(5), KeyCode::F(6)] {
+        test.app.note = None;
+        test.keys(&[key]);
+        assert_eq!(test.app.note(), Some(archive::ONLY_READ));
+    }
+    test.keys(&[KeyCode::Tab]);
+    test.on("photos");
+    test.keys(&[KeyCode::Enter, KeyCode::Backspace, KeyCode::Backspace]);
+    let panel = test.app.active_panel();
+    assert_eq!(panel.place.path, folder);
+    assert_eq!(panel.entry(panel.cursor).unwrap().shown, "x.tar");
+    test.keys(&[KeyCode::Enter]);
+    test.type_text("cd photos");
+    test.keys(&[KeyCode::Enter]);
+    assert!(test.screen().contains("x.tar/photos"));
+    test.type_text("cd ../..");
+    test.keys(&[KeyCode::Enter]);
+    assert_eq!(test.app.active_panel().place.path, folder);
+    archive::close(&test.root.join("state"));
+}
+
+/// Scenario: An archive on a server
+#[test]
+fn archive_on_server() {
+    let (mut test, server) = on_server();
+    fs::write(server.path("home/a.zip"), "").unwrap();
+    test.app.active_panel().refresh();
+    test.settle();
+    test.on("a.zip");
+    test.keys(&[KeyCode::Enter]);
+    assert!(test.app.note().unwrap().starts_with("Copy the archive to this computer first"));
+}
+
 /// Above `C:\` there are the other disks.
 #[cfg(windows)]
 #[test]

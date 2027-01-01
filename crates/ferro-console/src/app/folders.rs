@@ -18,13 +18,22 @@ impl App {
         let path = panel.place.path.join(&entry.name);
         if entry.folder {
             panel.open_path(path);
+        } else if archive::is_archive(&path) {
+            let next = archive::open(&panel.place.with_path(path), self.engine.state_dir());
+            self.follow(next);
         } else if !panel.place.is_local() && media::find_kind(&path).is_some() {
             let file = panel.place.with_path(path);
             self.show_media(file);
         } else if !panel.place.is_local() {
             self.show_note(ask::VIEW_OR_EDIT);
         } else if sys::has_desktop() {
-            self.open_with_desktop(&path);
+            let check = archive::check_file(&path);
+            if let Some((text, _)) = check {
+                self.show_note(text);
+            }
+            if check.is_none_or(|(_, may_open)| may_open) {
+                self.open_with_desktop(&path);
+            }
         } else {
             self.show_file(text::find_viewer(), NO_VIEWER);
         }
@@ -112,7 +121,7 @@ impl App {
     /// Opens a folder that was written by a person.
     pub(super) fn open_written_folder(&mut self, text: &str) -> Result<(), String> {
         let panel = self.active_panel();
-        let path = shell::resolve_folder(text, &panel.place.path, &panel.home());
+        let path = archive::resolve_folder(text, &panel.place, &panel.home());
         if panel.place.is_local() && !path.is_dir() {
             return Err(format!("There is no folder {}.", path.display()));
         }

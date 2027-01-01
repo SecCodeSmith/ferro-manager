@@ -8,6 +8,7 @@ use ferro_core::{Kind, Reason};
 use ferro_remote::{Connection, Place};
 
 use crate::pattern::Pattern;
+use crate::tools::archive;
 
 /// One row.
 #[derive(Debug, Clone)]
@@ -45,6 +46,7 @@ pub type Shown = Result<Content, String>;
 pub fn read_folder(place: &Place, hidden: bool) -> Shown {
     match &place.server {
         Some(server) => read_server(server, &place.path, hidden),
+        None if archive::leads_out(&place.path) => Err(archive::LEADS_OUT.into()),
         None => read_local(&place.path, hidden).map_err(|e| match e.kind() {
             std::io::ErrorKind::PermissionDenied => NO_PERMISSION.to_string(),
             std::io::ErrorKind::NotFound => NOT_THERE.to_string(),

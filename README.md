@@ -134,6 +134,10 @@ F9, L, L shows only the files that fit a pattern. F9, P, R compares the folders 
 
 F9, A, S changes permissions, owner and group of the selected items on Linux and on servers, also of everything inside a folder. Only what you set is changed. F9, A, L makes a link to an item in the folder of the other panel. Links are never followed when permissions change. Ctrl+Z cannot undo permissions.
 
+### Archives
+
+Enter opens `.zip`, `.tar` (also with gz, bz2, xz and zst), `.7z` and `.rar` files like folders, for reading: copy files out with F5. Programs of your system unpack them. On Linux install `unzip` or `bsdtar` for zip, `7zip` for 7z and `unrar` for rar. Windows needs nothing more, but older versions cannot open every type. Archives with a password do not open.
+
 ### Your own keys
 
 Press F9, S, Y to change keys: choose a command, press Enter, then press the new key. F9 itself never changes, so the menus always work. Both apps share the keys. They are in `~/.config/ferro/settings.toml`, where a command can also have several:

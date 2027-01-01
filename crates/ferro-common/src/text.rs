@@ -8,6 +8,7 @@ use ferro_remote::Place;
 use crate::ask::ONE_ITEM;
 use crate::format;
 use crate::sys::{self, EDITORS, VIEWERS};
+use crate::tools::archive;
 
 /// More would make the window slow.
 const LIMIT: usize = 1 << 20;
@@ -35,6 +36,9 @@ pub fn choose_file(place: &Place, selected: Vec<PathBuf>) -> Result<PathBuf, Str
         return Ok(path);
     }
     let name = format::name(&path);
+    if archive::leads_out(&path) {
+        return Err(archive::LEADS_OUT.into());
+    }
     match std::fs::metadata(&path) {
         Ok(meta) if meta.is_file() => Ok(path),
         Ok(meta) if meta.is_dir() => Err(format!("{name} is a folder. Enter opens it.")),

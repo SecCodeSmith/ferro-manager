@@ -35,6 +35,13 @@ pub fn create_link(target: &Path, link: &Path, _is_folder: bool) -> std::io::Res
     std::os::unix::fs::symlink(target, link)
 }
 
+/// The whole path of a program, if it is installed.
+pub fn locate_program(name: &str) -> Option<PathBuf> {
+    let folders = std::env::var_os("PATH").unwrap_or_default();
+    let folders = std::env::split_paths(&folders).filter(|folder| folder.is_absolute());
+    folders.map(|folder| folder.join(name)).find(|program| program.is_file())
+}
+
 /// How the shell starts a program, if it is installed.
 pub fn find_program(name: &str) -> Option<String> {
     let folders = std::env::var_os("PATH").unwrap_or_default();

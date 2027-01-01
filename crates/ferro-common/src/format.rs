@@ -7,6 +7,7 @@ use std::time::{Duration, SystemTime};
 use ferro_core::{JobKind, Outcome, Report};
 
 use crate::ask::TRASH;
+use crate::tools::archive::shown_path;
 
 /// `1536` becomes `1.5 KB`. One kilobyte is 1,024 bytes, as in most file managers.
 pub fn size(bytes: u64) -> String {
@@ -126,8 +127,9 @@ pub fn describe_ended_job(
     }
 }
 
-/// A folder for people: `~/Backup`.
+/// A folder for people: `~/Backup`. Inside an archive it is the path of the archive.
 pub fn folder(path: &Path) -> String {
+    let path = &shown_path(path);
     match path.strip_prefix(crate::home()) {
         Ok(rest) if rest.as_os_str().is_empty() => "~".into(),
         Ok(rest) => format!("~{MAIN_SEPARATOR}{}", rest.to_string_lossy()),

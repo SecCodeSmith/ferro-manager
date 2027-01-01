@@ -15,6 +15,7 @@ use unix as system;
 #[cfg(windows)]
 use windows as system;
 
+pub(crate) use system::{Group, prepare_group};
 pub use system::{build_command, choose_folder, parse_line, problem, quote_word, resolve_folder};
 
 /// What a line asks for.
@@ -40,7 +41,7 @@ pub enum News {
 /// A command with everything that it started.
 pub struct Running {
     pub news: Receiver<News>,
-    group: system::Group,
+    group: Group,
 }
 
 impl Running {
@@ -48,12 +49,12 @@ impl Running {
     pub fn start(line: &str, folder: &Path) -> std::io::Result<Self> {
         let (mut output, end) = std::io::pipe()?;
         let mut command = build_command(line, folder)?;
-        system::prepare_group(&mut command);
+        prepare_group(&mut command);
         command.env("TERM", "dumb").stdin(Stdio::null()).stdout(end.try_clone()?).stderr(end);
         let mut child = command.spawn()?;
         // It holds the output open.
         drop(command);
-        let group = system::Group::new(&child);
+        let group = Group::new(&child);
         let (send, news) = channel();
         let text = send.clone();
         // This thread ends when the last program that writes to the output ends.

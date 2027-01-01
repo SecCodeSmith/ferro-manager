@@ -26,6 +26,7 @@ use ferro_common::bindings::Bindings;
 use ferro_common::options::Options;
 use ferro_common::server::Saving;
 use ferro_common::shell::{self, Line};
+use ferro_common::tools::archive;
 use ferro_common::work::{About, Meter, RunningJob};
 use ferro_common::{format, home, text};
 use ferro_core::Engine;

@@ -11,8 +11,8 @@ use std::time::{Duration, SystemTime};
 use ferro_common::list::{Entry, Shown, read_folder};
 use ferro_common::options::Options;
 use ferro_common::pattern::Pattern;
-use ferro_common::tools::View;
 use ferro_common::tools::jump::{Jump, Step};
+use ferro_common::tools::{View, archive};
 use ferro_common::trail::Trail;
 use ferro_common::{format, home};
 use ferro_remote::{Connection, Place};
@@ -250,7 +250,8 @@ impl Panel {
     }
 
     pub fn go_up(&mut self) {
-        if let (Some(parent), Some(name)) = (self.place.parent(), self.place.path.file_name()) {
+        let item = archive::item_of(&self.place);
+        if let (Some(parent), Some(name)) = (item.parent(), item.path.file_name()) {
             let name = name.to_os_string();
             self.trail.leave(self.place.clone());
             self.show_place(parent, Then::Name(name));

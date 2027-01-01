@@ -5,12 +5,13 @@ use std::rc::Rc;
 use std::sync::mpsc::TryRecvError;
 use std::time::Duration;
 
+use ferro_common::tools::archive;
 use gtk::prelude::*;
 use gtk::{gdk, glib};
 
 use super::{App, weak_call};
+use crate::ask;
 use crate::shell::{self, Line, News, Running};
-use crate::{ask, format};
 
 /// Older output is dropped, so that an endless command cannot fill the memory.
 const LONGEST: i32 = 1_000_000;
@@ -150,11 +151,7 @@ impl App {
 
     pub(super) fn update_prompt(&self) {
         let place = self.active_panel().place();
-        let folder = match place.server {
-            Some(server) => format!("{}: {}", server.profile().name, place.path.display()),
-            None => format::folder(&place.path),
-        };
-        self.command.prompt.set_text(&format!("{folder} $"));
+        self.command.prompt.set_text(&format!("{} $", ask::place_path(&place)));
     }
 
     /// Writes into the command line, like typing in a panel does.
@@ -199,7 +196,7 @@ impl App {
             Line::Home => panel.go_home(),
             Line::Back => panel.go_back(),
             Line::Go(text) => {
-                let path = shell::resolve_folder(&text, &place.path, &panel.home());
+                let path = archive::resolve_folder(&text, &place, &panel.home());
                 if place.is_local() && !path.is_dir() {
                     return self
                         .show_note(&format!("There is no folder {}.", path.display()), None);
