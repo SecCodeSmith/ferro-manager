@@ -134,13 +134,30 @@ The changes in work are [`add-file-operations`](openspec/changes/add-file-operat
 
 To set it up:
 
-1. Add the secret `ANTHROPIC_API_KEY` (or `CLAUDE_CODE_OAUTH_TOKEN`) under Settings, Secrets and variables, Actions. Without it the review is left out, removed tests need a person, and a release lists its commits.
+1. Connect Claude, as described below. Without it the review is left out, removed tests need a person, and a release lists its commits.
 2. Create the label `tests removed on purpose`. With it a maintainer accepts removed tests without Claude.
 3. Protect `main` and require the checks **All checks** and **Tests are kept**. The release pushes a commit to `main`, so GitHub Actions has to be allowed to pass the rule.
 
+### Connect Claude
+
+No key is stored. GitHub signs who a run is (`https://token.actions.githubusercontent.com`), and Anthropic gives it access for a few minutes. It needs an admin of an organization in the Claude Console.
+
+1. Open [Workload identity](https://platform.claude.com/keys/workload-identity), **Connect workload**, **GitHub Actions**.
+2. Fill in the rule:
+   - Subject: `repo:SecCodeSmith@65301188/ferro-manager@1520075956:*`. The numbers belong to this repository. A fork needs its own.
+   - Audience: `https://api.anthropic.com`
+   - Scope: `workspace:developer`, for one workspace
+3. In GitHub, open Settings, Secrets and variables, Actions, **Variables**, and add:
+   - `ANTHROPIC_FEDERATION_RULE_ID`: `fdrl_...`
+   - `ANTHROPIC_ORGANIZATION_ID`: from the [Organization](https://platform.claude.com/settings/organization) page
+   - `ANTHROPIC_SERVICE_ACCOUNT_ID`: `svac_...`
+   - `ANTHROPIC_WORKSPACE_ID`: `wrkspc_...`, only if the rule covers more than one workspace
+
+These are names, not secrets. If a run is refused, the reason is in the [history](https://platform.claude.com/keys/workload-identity?tab=history).
+
 To release, open Actions, Release, Run workflow, and choose the step. Choose `none` the first time to release the version as it is. Nothing is pushed before every check and the build have passed.
 
-GitHub gives no secrets to pull requests from forks, so Claude does not run there. If one removes tests, a maintainer has to look and set the label.
+GitHub gives no identity to pull requests from forks, so Claude does not run there. If one removes tests, a maintainer has to look and set the label.
 
 ## Release notes
 
