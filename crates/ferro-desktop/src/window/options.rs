@@ -8,6 +8,7 @@ use gtk::{gdk, glib};
 
 use super::connections::Form;
 use super::{App, weak_call};
+use crate::ask;
 use crate::options::{Conflict, Options};
 use crate::sheet::{Look, Sheet};
 
@@ -16,7 +17,11 @@ type Field = fn(&mut Options) -> &mut bool;
 impl App {
     /// Changes settings, uses them at once and saves them.
     pub(super) fn change_options(self: &Rc<Self>, change: impl FnOnce(&mut Options)) {
+        let shared = self.options.borrow().share_servers;
         change(&mut self.options.borrow_mut());
+        if shared && !self.options.borrow().share_servers {
+            self.end_sharing();
+        }
         self.apply_options();
         let result = self.options.borrow().save(&self.options_file);
         if let Err(reason) = result {
@@ -153,6 +158,11 @@ impl App {
             ("Show the keys at the bottom", |o| &mut o.key_bar),
         ];
         self.show_options("Layout", "", &fields, |_, _| Box::new(|_| {}));
+    }
+
+    pub(super) fn show_sharing(self: &Rc<Self>) {
+        let fields: [(&str, Field); 1] = [(ask::SHARE_SERVERS, |o| &mut o.share_servers)];
+        self.show_options("Sharing", ask::SHARING_TEXT, &fields, |_, _| Box::new(|_| {}));
     }
 
     pub(super) fn show_colours(self: &Rc<Self>) {

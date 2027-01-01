@@ -50,6 +50,7 @@ const SETTINGS: &[&[Entry]] = &[
         ("_Layout…", "layout"),
         ("_File list…", "file-list"),
         ("Co_nfirmation…", "confirmation"),
+        ("_Sharing…", "sharing"),
         ("Colou_rs…", "colours"),
     ],
     &[("All _keys…", "keys"), ("Change ke_ys…", "change-keys"), ("_About Ferro…", "about")],

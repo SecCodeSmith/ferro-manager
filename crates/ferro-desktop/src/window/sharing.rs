@@ -23,6 +23,22 @@ fn read_picture(file: &Place) -> Option<glib::Bytes> {
 }
 
 impl App {
+    /// Whether the person switched sharing on, in the settings or for this start. Tells if not.
+    fn may_share(self: &Rc<Self>) -> bool {
+        let may = self.options.borrow().share_servers || self.shares_servers.get();
+        if !may {
+            self.show_note(ask::SHARING_IS_OFF, None);
+        }
+        may
+    }
+
+    /// Takes everything back from the other programs.
+    pub(super) fn end_sharing(&self) {
+        self.shares_servers.set(false);
+        let sharing = Arc::clone(&self.sharing);
+        std::thread::spawn(move || sharing.close());
+    }
+
     /// Runs slow work with the sharing behind a window, and returns what it made.
     async fn share<T: Send + 'static>(
         self: &Rc<Self>,
@@ -41,7 +57,7 @@ impl App {
     /// Goes on with a new connection where a lost one was used.
     pub(super) fn share_connection(self: &Rc<Self>, connection: &Arc<Connection>) {
         self.sharing.renew(connection);
-        if self.shares_servers
+        if self.shares_servers.get()
             && let Err(reason) = self.sharing.share_server(connection)
         {
             self.show_note(&reason, None);
@@ -56,6 +72,9 @@ impl App {
 
     pub(super) fn open_in_vscode(self: &Rc<Self>, may_install: bool) {
         let (app, folder) = (Rc::clone(self), self.active_panel().place());
+        if !folder.is_local() && !self.may_share() {
+            return;
+        }
         glib::spawn_future_local(async move {
             let open = move |sharing: &Sharing| sharing.open_in_vscode(&folder, may_install);
             match app.share("Opening VS Code", open).await {
@@ -75,6 +94,9 @@ impl App {
     }
 
     pub(super) fn map_drive(self: &Rc<Self>) {
+        if !self.may_share() {
+            return;
+        }
         let places = [self.active_panel(), self.other_panel()].map(|panel| panel.place());
         let found = places.into_iter().find(|place| !place.is_local());
         let Some(Place { server: Some(server), path }) = found else {
@@ -175,6 +197,9 @@ impl App {
             let launcher = gtk::FileLauncher::new(Some(&gio::File::for_path(&file.path)));
             return launcher.launch(window, gio::Cancellable::NONE, tell);
         };
+        if !self.may_share() {
+            return;
+        }
         match self.sharing.show_file(server, &file.path) {
             Ok(address) => {
                 gtk::UriLauncher::new(&address).launch(window, gio::Cancellable::NONE, tell);

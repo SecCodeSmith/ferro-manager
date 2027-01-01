@@ -146,11 +146,13 @@ Copy, move, delete, rename, new folder, view and edit work on a server as well. 
 
 Ferro lends its connection to other programs, so they need no login of their own. It works as long as Ferro is open, and only for you on this computer.
 
+This is off at first. Press F9, S, S and switch it on.
+
 | | Press | What happens |
 | --- | --- | --- |
 | VS Code | F9, C, V | The folder opens in VS Code, and every save goes to the server. The first time Ferro asks to add its extension |
 | Drive | F9, C, M | The folder becomes a drive that every program can use. Ferro shows you where it is. F9, C, U removes it |
-| Pictures, videos, music | F3 or Enter | They play from the server without a copy, and you can jump in a video |
+| Pictures, videos, music | F3 or Enter | They play from the server without a copy, and you can jump in a video. Pictures in the desktop app also work with sharing off |
 
 Terminals, the search over all files and most language tools of VS Code need a folder of this computer. Map the folder as a drive and open the drive in VS Code for these. With `ferro --share` VS Code can use every server that you open in Ferro.
 

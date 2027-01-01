@@ -179,6 +179,7 @@ impl App {
             "new-connection" => self.edit_connection(None, false),
             "connection-settings" => self.show_connections(true),
             "ssh-keys" => self.show_keys(None),
+            "sharing" => self.show_sharing(),
             "open-vscode" => self.open_in_vscode(false),
             "map-drive" => self.map_drive(),
             "unmap-drives" => self.unmap_drives(),

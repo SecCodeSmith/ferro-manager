@@ -22,6 +22,10 @@ Ferro packs the extension itself, so its version always fits. It is installed on
 
 Linux gives these drives long names. Ferro makes a link in the folder `Ferro` in the home folder, and removes it with the drive.
 
+### 6. A switch in the settings
+
+Sharing opens a door to the servers, so it is off at first. F9, S, S switches it on. Pictures in the desktop app and files of this computer work without it, because they need no door. `--share` is a clear wish of the person and works for one start.
+
 ## Limits
 
 - VS Code can search, run terminals and use most language tools only for files of this computer. The drive is the answer for these.

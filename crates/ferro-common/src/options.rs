@@ -37,6 +37,9 @@ pub struct Options {
     pub confirm_move: bool,
     pub confirm_trash: bool,
     pub confirm_exit: bool,
+    // Sharing
+    /// VS Code, drives and players may use the servers that are open.
+    pub share_servers: bool,
     // Colours
     pub dark: bool,
     // Layout
@@ -65,6 +68,7 @@ impl Default for Options {
             confirm_move: false,
             confirm_trash: false,
             confirm_exit: false,
+            share_servers: false,
             dark: false,
             key_bar: true,
             stacked: false,

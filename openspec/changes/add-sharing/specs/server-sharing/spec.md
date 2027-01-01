@@ -6,6 +6,18 @@ Defines how other programs on this computer use the files of a server through th
 
 ## ADDED Requirements
 
+### Requirement: Off until the person wants it
+
+Ferro MUST NOT share a server before the person switched sharing on in the settings or started Ferro with `--share`.
+
+#### Scenario: Sharing is off
+- **WHEN** sharing is off and the person maps a drive, opens a folder of a server in VS Code or plays a video of a server
+- **THEN** nothing is shared, and Ferro tells where to switch it on
+
+#### Scenario: Switch sharing off
+- **WHEN** the person switches sharing off
+- **THEN** the drives are removed and no program can reach the servers through Ferro any more
+
 ### Requirement: VS Code without its own connection
 
 Ferro SHALL let VS Code open a folder of a server through the connection that Ferro already has. It MUST ask before it adds something to VS Code.

@@ -569,6 +569,8 @@ fn server_at_the_start() {
 /// Scenario: Share every server
 /// Scenario: Nothing to map
 /// Scenario: No desktop
+/// Scenario: Sharing is off
+/// Scenario: Switch sharing off
 #[test]
 fn sharing() {
     let (mut test, server) = (Test::new(), Server::start());
@@ -577,6 +579,12 @@ fn sharing() {
         test.settle();
     });
     let count = |state: &Path| fs::read_dir(state.join("bridge")).map_or(0, Iterator::count);
+    test.app.share_through(Sharing::new(&state), false);
+    command(&mut test, "map-drive");
+    assert_eq!(test.app.note(), Some(ask::SHARING_IS_OFF));
+    command(&mut test, "sharing");
+    test.keys(&[KeyCode::Char(' '), KeyCode::Enter]);
+    assert!(test.app.options.share_servers);
     test.app.share_through(Sharing::new(&state), true);
     command(&mut test, "map-drive");
     assert_eq!(test.app.note(), Some(ask::ONLY_ON_SERVER));
@@ -600,8 +608,13 @@ fn sharing() {
     let connection = Arc::clone(&test.app.connections[0]);
     test.app.close_connection(&connection);
     test.settle();
-    let note = fs::read_to_string(note.path()).unwrap_or_default();
-    assert!(!note.contains(&server.profile().address()));
+    let text = fs::read_to_string(note.path()).unwrap();
+    assert!(!text.contains(&server.profile().address()));
+    command(&mut test, "sharing");
+    test.keys(&[KeyCode::Char(' '), KeyCode::Enter]);
+    test.settle();
+    assert!(!test.app.options.share_servers && !test.app.shares_servers);
+    assert!(!note.path().exists());
 }
 
 /// Runs what the app gives to the terminal, as if a person had used the editor.

@@ -63,7 +63,7 @@ struct App {
     /// What other programs get from the servers.
     sharing: Arc<Sharing>,
     /// VS Code can use every server at once.
-    shares_servers: bool,
+    shares_servers: Cell<bool>,
     settings: Settings,
     keys: Keys,
     /// Files of servers that an editor has open.
@@ -157,7 +157,7 @@ pub fn open(app: &gtk::Application, opening: &Opening) {
         command: command::CommandLine::new(),
         connections: RefCell::default(),
         sharing: Sharing::new(&state),
-        shares_servers: opening.shares,
+        shares_servers: Cell::new(opening.shares),
         settings: Settings::new(&ferro_common::config_folder()),
         keys: Keys::new(home.join(".ssh")),
         edited: RefCell::default(),

@@ -23,6 +23,10 @@ pub const ONLY_CD_ON_SERVER: &str =
     "On a server only cd works. Commands can run only on this computer.";
 pub const VIEW_OR_EDIT: &str =
     "Use View or Edit for a file on a server. To open it with its program, copy it here first.";
+pub const SHARING_TEXT: &str = "Ferro can lend its open connections to other programs of yours on \
+    this computer. If you switch it off, drives and VS Code lose their servers at once.";
+pub const SHARE_SERVERS: &str = "Use servers in VS Code, as drives and in players";
+pub const SHARING_IS_OFF: &str = "Sharing is off. Switch it on first: F9, S, S.";
 pub const ONLY_ON_SERVER: &str = "Open a folder of a server in a panel first.";
 pub const NEEDS_EXTENSION: &str = "VS Code opens folders of a server with a small extension that \
     Ferro brings along. It uses the connection of Ferro, so you do not log in again.";

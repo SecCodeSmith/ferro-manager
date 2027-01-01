@@ -12,6 +12,23 @@ impl App {
         self.shares_servers = all;
     }
 
+    /// Whether the person switched sharing on, in the settings or for this start. Tells if not.
+    fn may_share(&mut self) -> bool {
+        let may = self.options.share_servers || self.shares_servers;
+        if !may {
+            self.show_note(ask::SHARING_IS_OFF);
+        }
+        may
+    }
+
+    /// Takes everything back from the other programs.
+    pub(super) fn end_sharing(&mut self) {
+        self.shares_servers = false;
+        if let Some(sharing) = self.sharing.clone() {
+            self.run_in_background(move || sharing.close(), |_, ()| {});
+        }
+    }
+
     /// Runs slow work with the sharing behind a dialog.
     fn share<T: Send + 'static>(
         &mut self,
@@ -61,6 +78,9 @@ impl App {
 
     pub(super) fn open_in_vscode(&mut self, may_install: bool) {
         let folder = self.active_panel().place.clone();
+        if !folder.is_local() && !self.may_share() {
+            return;
+        }
         self.share(
             "Opening VS Code",
             move |sharing| sharing.open_in_vscode(&folder, may_install),
@@ -77,6 +97,9 @@ impl App {
     }
 
     pub(super) fn map_drive(&mut self) {
+        if !self.may_share() {
+            return;
+        }
         let Some(Place { server: Some(server), path }) = self.find_server_folder() else { return };
         self.share(
             "Mapping the folder",
@@ -113,6 +136,9 @@ impl App {
             return self.show_note(ask::NEEDS_DESKTOP);
         }
         let Some(server) = file.server else { return self.open_with_desktop(&file.path) };
+        if !self.may_share() {
+            return;
+        }
         let shown = self.sharing.as_ref().map(|sharing| sharing.show_file(&server, &file.path));
         match shown {
             Some(Ok(address)) => self.open_address(address, format::name(&file.path)),

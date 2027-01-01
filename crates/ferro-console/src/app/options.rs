@@ -1,6 +1,6 @@
 //! The windows for settings.
 
-use ferro_common::ask::{Look, MOVE_TO_TRASH};
+use ferro_common::ask::{Look, MOVE_TO_TRASH, SHARE_SERVERS, SHARING_TEXT};
 use ferro_common::options::{Conflict, Options};
 
 use super::App;
@@ -11,7 +11,11 @@ type Field = fn(&mut Options) -> &mut bool;
 impl App {
     /// Changes settings, uses them at once and saves them.
     pub(super) fn change_options(&mut self, change: impl FnOnce(&mut Options)) {
+        let shared = self.options.share_servers;
         change(&mut self.options);
+        if shared && !self.options.share_servers {
+            self.end_sharing();
+        }
         for panel in &mut self.panels {
             panel.use_options(&self.options);
         }
@@ -97,6 +101,13 @@ impl App {
                 ("One panel above the other", |o| &mut o.stacked),
                 ("Show the keys at the bottom", |o| &mut o.key_bar),
             ],
+        );
+    }
+
+    pub(super) fn show_sharing(&mut self) {
+        self.show_options(
+            Dialog::new("Sharing", SHARING_TEXT),
+            &[(SHARE_SERVERS, |o| &mut o.share_servers)],
         );
     }
 
