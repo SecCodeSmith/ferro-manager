@@ -33,6 +33,13 @@ A light two-panel file manager for Linux and Windows, written in Rust. It has a 
 </tr>
 </table>
 
+<table>
+<tr>
+<td width="50%"><a href="docs/vscode.png"><img src="docs/vscode.png" alt="A video of a server in VS Code"></a><br><b>Servers in VS Code</b> through the connection of Ferro</td>
+<td width="50%"><a href="docs/picture.png"><img src="docs/picture.png" alt="A picture of a server in the desktop app"></a><br><b>Pictures on servers</b> with F3</td>
+</tr>
+</table>
+
 The console app:
 
 ![Ferro in a terminal](docs/console.png)
@@ -135,6 +142,20 @@ Press F9, L, H and type an address like `anna@example.org` to open a server in t
 
 Copy, move, delete, rename, new folder, view and edit work on a server as well. Deleting there is permanent, because a server has no trash. For F4 your editor gets a copy, and every time you save, Ferro saves the file on the server. If somebody else changed it meanwhile, Ferro asks first. Changes that could not be saved stay in `~/.local/state/ferro/edit`. If you close the window while a file may still be open in your editor, Ferro asks whether to save. Nothing on a server can be undone with Ctrl+Z.
 
+### Other programs
+
+Ferro lends its connection to other programs, so they need no login of their own. It works as long as Ferro is open, and only for you on this computer.
+
+| | Press | What happens |
+| --- | --- | --- |
+| VS Code | F9, C, V | The folder opens in VS Code, and every save goes to the server. The first time Ferro asks to add its extension |
+| Drive | F9, C, M | The folder becomes a drive that every program can use. Ferro shows you where it is. F9, C, U removes it |
+| Pictures, videos, music | F3 or Enter | They play from the server without a copy, and you can jump in a video |
+
+Terminals, the search over all files and most language tools of VS Code need a folder of this computer. Map the folder as a drive and open the drive in VS Code for these. With `ferro --share` VS Code can use every server that you open in Ferro.
+
+Drives need gvfs or kio-fuse on Linux, which GNOME and KDE Plasma normally have. Windows opens files on such a drive only up to 50 MB.
+
 To log in with a key, open the server once with your password. Then press F9, C, K, create a key and choose **Allow on server**.
 
 ## Development
@@ -150,12 +171,13 @@ scripts/test-filesystems.sh ext4 btrfs xfs   # real file systems, needs sudo
 FERRO_KILL_RUNS=1000 cargo test -p ferro-core --test kill   # before a release
 ```
 
-The code has five parts. Each knows only the ones above it:
+The code has six parts. Each knows only the ones above it:
 
 | Crate | What it does |
 | --- | --- |
 | `ferro-core` | Safe jobs on this computer, their journal, undo and recovery |
 | `ferro-remote` | SSH, keys, and copying. A new kind of place implements the traits in `storage.rs` |
+| `ferro-bridge` | Files of servers for other programs, and the extension for VS Code |
 | `ferro-common` | What both apps share: words, menus, settings. Every job is a `RunningJob` |
 | `ferro-desktop`, `ferro-console` | The two apps |
 

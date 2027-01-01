@@ -11,6 +11,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+ferro-bridge = { path = "../ferro-bridge" }
 ferro-common = { path = "../ferro-common" }
 ferro-core = { path = "../ferro-core" }
 ferro-remote = { path = "../ferro-remote" }

@@ -1,0 +1,57 @@
+{
+  "name": "ferro-servers",
+  "displayName": "Ferro: folders on SSH servers",
+  "description": "Opens folders of SSH servers through the file manager Ferro, without a second connection.",
+  "version": "0.0.0-ferro",
+  "publisher": "seccodesmith",
+  "license": "MIT",
+  "repository": { "type": "git", "url": "https://github.com/SecCodeSmith/ferro-manager.git" },
+  "engines": { "vscode": "^1.80.0" },
+  "categories": ["Other"],
+  "extensionKind": ["ui", "workspace"],
+  "main": "./extension.js",
+  "activationEvents": ["onFileSystem:ferro"],
+  "capabilities": {
+    "virtualWorkspaces": true,
+    "untrustedWorkspaces": { "supported": true }
+  },
+  "contributes": {
+    "commands": [
+      { "command": "ferro.open", "title": "Open Folder on a Server…", "category": "Ferro" },
+      { "command": "ferro.show", "title": "Open in Browser or Player", "category": "Ferro" }
+    ],
+    "menus": {
+      "explorer/context": [
+        { "command": "ferro.show", "when": "resourceScheme == ferro && !explorerResourceIsFolder", "group": "navigation@90" }
+      ]
+    },
+    "configuration": {
+      "title": "Ferro",
+      "properties": {
+        "ferro.program": {
+          "type": "string",
+          "default": "",
+          "scope": "machine",
+          "description": "The Ferro program, if it is not found by its name. Example: /opt/ferro/bin/ferro"
+        }
+      }
+    },
+    "configurationDefaults": {
+      "workbench.editorAssociations": {
+        "ferro:/**/*.{mp4,m4v,mov,webm,ogv,mkv,avi,mpg,mpeg}": "ferro.player",
+        "ferro:/**/*.{mp3,m4a,aac,flac,wav,ogg,oga,opus}": "ferro.player"
+      }
+    },
+    "customEditors": [
+      {
+        "viewType": "ferro.player",
+        "displayName": "Ferro Player",
+        "priority": "default",
+        "selector": [
+          { "filenamePattern": "ferro:/**/*.{mp4,m4v,mov,webm,ogv,mkv,avi,mpg,mpeg}" },
+          { "filenamePattern": "ferro:/**/*.{mp3,m4a,aac,flac,wav,ogg,oga,opus}" }
+        ]
+      }
+    ]
+  }
+}

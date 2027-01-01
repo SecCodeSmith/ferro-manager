@@ -31,7 +31,9 @@ pub fn size(bytes: u64) -> String {
 pub fn time(time: SystemTime) -> String {
     let zone = jiff::tz::TimeZone::system();
     let moment = jiff::Timestamp::try_from(time).map(|time| time.to_zoned_datetime(zone));
-    moment.map(|time| time.strftime("%Y-%m-%d %H:%M").to_string()).unwrap_or_default()
+    let Ok(time) = moment else { return String::new() };
+    let (year, month, day) = (time.year(), time.month(), time.day());
+    format!("{year:04}-{month:02}-{day:02} {:02}:{:02}", time.hour(), time.minute())
 }
 
 /// A rough duration, because an exact one would be a lie.

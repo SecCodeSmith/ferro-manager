@@ -9,6 +9,7 @@
 //! The behaviour is specified in `openspec/changes/add-remote-connections` and
 //! `openspec/changes/add-server-functions`.
 
+mod access;
 mod connection;
 mod edit;
 mod error;
@@ -22,7 +23,9 @@ mod settings;
 mod storage;
 mod sys;
 mod transfer;
+mod upload;
 
+pub use access::{Details, ServerReader};
 pub use connection::{Connection, Handshake, Item, connect};
 pub use edit::{SaveError, Stamp, WorkingCopy};
 pub use error::Error;
@@ -32,4 +35,5 @@ pub use place::Place;
 pub use removal::Removal;
 pub use settings::{Login, Profile, Settings};
 pub use transfer::Transfer;
+pub use upload::Content;
 pub use zeroize::Zeroizing;

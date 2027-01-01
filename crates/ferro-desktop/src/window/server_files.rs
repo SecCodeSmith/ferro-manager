@@ -91,9 +91,9 @@ impl App {
                 let result = saving.run(&mut copy);
                 (copy, result)
             };
-            let result = gio::spawn_blocking(work).await;
+            let result = slow::run(work).await;
             app.saving.set(app.saving.get() - 1);
-            let Ok((copy, result)) = result else { return };
+            let Some((copy, result)) = result else { return };
             match result {
                 Ok(()) => {
                     app.show_note(&server::describe_saved(&copy), None);

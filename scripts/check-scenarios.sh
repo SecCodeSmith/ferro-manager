@@ -6,7 +6,7 @@ missing=0 count=0
 while IFS= read -r name; do
     count=$((count + 1))
     grep -rqE "Scenario: $(sed 's/[.[\*^$()+?{|]/\\&/g' <<<"$name")( |\$)" crates/ferro-core/tests \
-        crates/ferro-remote crates/ferro-common crates/ferro-console crates/ferro-desktop/src ||
+        crates/ferro-remote crates/ferro-bridge crates/ferro-common crates/ferro-console crates/ferro-desktop/src ||
         { echo "no test for: $name"; missing=1; }
 done < <(find openspec -path '*/specs/*' \( -path '*file-transfer*' -o -path '*file-deletion*' \
     -o -path '*job-control*' -o -path '*job-journal*' \

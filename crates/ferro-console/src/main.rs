@@ -16,6 +16,7 @@ mod terminal;
 use std::io::Write;
 use std::process::ExitCode;
 
+use ferro_bridge::Sharing;
 use ferro_common::arguments::{self, Request};
 use ferro_core::{Config, Engine};
 
@@ -27,13 +28,21 @@ fn main() -> ExitCode {
             let _ = writeln!(std::io::stdout(), "{text}");
             return ExitCode::SUCCESS;
         }
+        Ok(Request::WriteExtension) => {
+            return match std::io::stdout().write_all(&ferro_bridge::build_extension()) {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(_) => ExitCode::FAILURE,
+            };
+        }
         Err(problem) => {
             eprintln!("{problem}");
             return ExitCode::from(2);
         }
     };
-    let engine = match Config::from_env().and_then(Engine::open) {
-        Ok(engine) => engine,
+    let (state, engine) = match Config::from_env()
+        .and_then(|config| Ok((config.state_dir.clone(), Engine::open(config)?)))
+    {
+        Ok(started) => started,
         Err(e) => {
             // Without the journal nothing can be undone or recovered, so no job may run.
             eprintln!("Ferro cannot start: {e}");
@@ -42,6 +51,7 @@ fn main() -> ExitCode {
     };
     let ssh = ferro_common::home().join(".ssh");
     let mut app = app::App::new(engine, &ferro_common::config_folder(), ssh, &opening.folders);
+    app.share_through(Sharing::new(&state), opening.shares);
     if let Some(server) = &opening.server {
         app.open_server(server);
     }

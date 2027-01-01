@@ -1,5 +1,7 @@
 //! Opening files and folders, and moving the panels.
 
+use ferro_bridge::media;
+
 use super::*;
 
 pub(super) const NO_VIEWER: &str = "No viewer was found. Install less, or set PAGER.";
@@ -16,6 +18,9 @@ impl App {
         let path = panel.place.path.join(&entry.name);
         if entry.folder {
             panel.open_path(path);
+        } else if !panel.place.is_local() && media::find_kind(&path).is_some() {
+            let file = panel.place.with_path(path);
+            self.show_media(file);
         } else if !panel.place.is_local() {
             self.show_note(ask::VIEW_OR_EDIT);
         } else if sys::has_desktop() {
@@ -56,7 +61,15 @@ impl App {
     }
 
     pub(super) fn open_with_desktop(&mut self, path: &Path) {
-        let (path, name) = (path.to_path_buf(), format::name(path));
+        self.give_to_desktop(path.into(), format::name(path));
+    }
+
+    /// Opens an address in the browser. `name` is the one for people.
+    pub(super) fn open_address(&mut self, address: String, name: String) {
+        self.give_to_desktop(address.into(), name);
+    }
+
+    fn give_to_desktop(&mut self, path: PathBuf, name: String) {
         self.run_in_background(
             move || sys::open_with_desktop(&path),
             move |app, is_open| {

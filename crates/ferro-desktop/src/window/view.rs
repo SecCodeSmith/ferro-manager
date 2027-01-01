@@ -15,13 +15,16 @@ impl App {
 
     pub(super) fn view_file(self: &Rc<Self>) {
         let Some(file) = self.choose_file() else { return };
+        if let Some(kind) = media::find_kind(&file.path) {
+            return self.show_media(file, kind);
+        }
         let app = Rc::clone(self);
         glib::spawn_future_local(async move {
             let used = file.clone();
             let work = move || text::read_beginning(&used);
             let read = if file.is_local() {
-                let read = gio::spawn_blocking(work).await;
-                read.unwrap_or_else(|_| Err("The file cannot be read.".into()))
+                let read = slow::run(work).await;
+                read.unwrap_or_else(|| Err("The file cannot be read.".into()))
             } else {
                 let title = format!("Getting {}", format::name(&file.path));
                 match app.wait_for(&title, move || Ok(work())).await {

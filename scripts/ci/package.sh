@@ -121,4 +121,6 @@ for package in "$out"/ferro-{ui,console}[-_]"$version"*; do
     size=$(stat -c %s "$package")
     [ "$size" -lt 1000000 ] || { echo "${package##*/} has $size bytes, and 1 MB is the limit" >&2; exit 1; }
 done
-(cd "$out" && sha256sum -- *.tar.xz *.deb *.rpm >SHA256SUMS && cat SHA256SUMS)
+# For computers where Ferro cannot find VS Code.
+target/release/ferro-console --vscode-extension >"$out/ferro-vscode-$version.vsix"
+(cd "$out" && sha256sum -- *.tar.xz *.deb *.rpm *.vsix >SHA256SUMS && cat SHA256SUMS)

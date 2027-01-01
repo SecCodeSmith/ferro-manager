@@ -38,6 +38,11 @@ const PANELS: &[&[Entry]] = &[
 const CONNECTIONS: &[&[Entry]] = &[
     &[("_Open connection…", "open-connection"), ("_New connection…", "new-connection")],
     &[("Connection _settings…", "connection-settings"), ("SSH _keys…", "ssh-keys")],
+    &[
+        ("Open folder in _VS Code", "open-vscode"),
+        ("_Map folder as drive", "map-drive"),
+        ("_Unmap drives", "unmap-drives"),
+    ],
 ];
 const SETTINGS: &[&[Entry]] = &[
     &[

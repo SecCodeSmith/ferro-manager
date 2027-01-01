@@ -246,6 +246,8 @@ jobs:
             echo "| Fedora | \`ferro-$VERSION-1.x86_64.rpm\` | \`ferro-ui-$VERSION-1.x86_64.rpm\` | \`ferro-console-$VERSION-1.x86_64.rpm\` |"
             echo "| Others, needs GTK 4.12, OpenSSL 3 and SQLite 3 | \`ferro-$VERSION-x86_64-linux.tar.xz\` | \`ferro-ui-$VERSION-x86_64-linux.tar.xz\` | \`ferro-console-$VERSION-x86_64-linux.tar.xz\` |"
             echo
+            echo "Ferro adds its extension to VS Code itself. \`ferro-vscode-$VERSION.vsix\` is only for computers where it cannot find VS Code."
+            echo
             echo "The installer for Windows is not signed, because a certificate costs money every year. So Windows warns about an unknown publisher: choose **More info**, and then **Run anyway**."
             echo
             echo "The README says how to install them. \`sha256sum --check --ignore-missing SHA256SUMS\` tells you if a download is damaged."

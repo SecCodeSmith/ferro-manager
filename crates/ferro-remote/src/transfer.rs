@@ -176,6 +176,16 @@ impl Transfer {
         }
     }
 
+    /// Waits for the end of a job that asks nothing.
+    pub(crate) fn wait(&self) -> Report {
+        loop {
+            self.event();
+            if let Some(report) = self.report() {
+                return report;
+            }
+        }
+    }
+
     /// The result, after it ended.
     pub fn report(&self) -> Option<Report> {
         lock(&self.shared.control).report.clone()

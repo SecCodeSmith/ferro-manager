@@ -10,6 +10,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
+use ferro_bridge::media;
 use ferro_remote::{Connection, Place};
 use gtk::prelude::*;
 use gtk::{gdk, gio, glib, pango};
@@ -17,7 +18,7 @@ use gtk::{gdk, gio, glib, pango};
 use crate::list::{Shown, read_folder};
 use crate::options::Options;
 use crate::trail::Trail;
-use crate::{ask, format, shell};
+use crate::{ask, format, shell, slow};
 use table::{Table, entry_of, leads_up, up_entry};
 
 /// What to select after a folder was read.
@@ -433,6 +434,10 @@ impl Panel {
         if entry.folder {
             drop(entry);
             self.open_path(path);
+        } else if !self.place.borrow().is_local() && media::find_kind(&path).is_some() {
+            // The opened row is the selected one.
+            self.selection.select_item(position, true);
+            let _ = self.root.activate_action("win.view", None);
         } else if !self.place.borrow().is_local() {
             if let Some(call) = &*self.on_note.borrow() {
                 call(ask::VIEW_OR_EDIT);
@@ -575,9 +580,9 @@ impl Panel {
         }
         let panel = Rc::clone(self);
         glib::spawn_future_local(async move {
-            let result = gio::spawn_blocking(move || read_folder(&place, hidden)).await;
+            let result = slow::run(move || read_folder(&place, hidden)).await;
             if panel.turn.get() == turn {
-                let broken = |_| Err("This folder cannot be opened.".to_string());
+                let broken = || Err("This folder cannot be opened.".to_string());
                 panel.show_content(result.unwrap_or_else(broken), then);
             }
         });

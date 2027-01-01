@@ -11,6 +11,7 @@ mod menu;
 mod names;
 mod options;
 mod server_files;
+mod sharing;
 mod title;
 mod view;
 
@@ -20,6 +21,7 @@ use std::rc::{Rc, Weak};
 use std::sync::Arc;
 use std::time::Duration;
 
+use ferro_bridge::{Sharing, media};
 use ferro_common::arguments::Opening;
 use ferro_common::ask::{MOVE_TO_TRASH, TRASH};
 use ferro_common::bindings::Bindings;
@@ -37,8 +39,8 @@ use crate::jobs::{Jobs, build_fact_list};
 use crate::note::Note;
 use crate::options::Options;
 use crate::panel::Panel;
-use crate::sheet::{Look, Sheet, Sheets};
-use crate::{ask, format, system};
+use crate::sheet::{Look, Sheet, Sheets, paragraph};
+use crate::{ask, format, slow, system};
 
 type Command = fn(&Rc<App>);
 
@@ -58,6 +60,10 @@ struct App {
     menus: menu::Menus,
     command: command::CommandLine,
     connections: RefCell<Vec<Arc<Connection>>>,
+    /// What other programs get from the servers.
+    sharing: Arc<Sharing>,
+    /// VS Code can use every server at once.
+    shares_servers: bool,
     settings: Settings,
     keys: Keys,
     /// Files of servers that an editor has open.
@@ -83,8 +89,8 @@ struct App {
 async fn run_in_background<T: Send + 'static>(
     work: impl FnOnce() -> Result<T, Error> + Send + 'static,
 ) -> Result<T, Error> {
-    let result = gio::spawn_blocking(work).await;
-    result.unwrap_or_else(|_| Err(Error::Journal("an internal error occurred".into())))
+    let result = slow::run(work).await;
+    result.unwrap_or_else(|| Err(Error::Journal("an internal error occurred".into())))
 }
 
 fn show_start_error(app: &gtk::Application, error: &Error) {
@@ -95,8 +101,10 @@ fn show_start_error(app: &gtk::Application, error: &Error) {
 }
 
 pub fn open(app: &gtk::Application, opening: &Opening) {
-    let engine = match Config::from_env().and_then(Engine::open) {
-        Ok(engine) => engine,
+    let started =
+        Config::from_env().and_then(|config| Ok((config.state_dir.clone(), Engine::open(config)?)));
+    let (state, engine) = match started {
+        Ok(started) => started,
         Err(e) => {
             // Without the journal nothing can be undone or recovered, so no job may run.
             return show_start_error(app, &e);
@@ -148,6 +156,8 @@ pub fn open(app: &gtk::Application, opening: &Opening) {
         menus: menu::Menus::new(),
         command: command::CommandLine::new(),
         connections: RefCell::default(),
+        sharing: Sharing::new(&state),
+        shares_servers: opening.shares,
         settings: Settings::new(&ferro_common::config_folder()),
         keys: Keys::new(home.join(".ssh")),
         edited: RefCell::default(),

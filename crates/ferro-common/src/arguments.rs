@@ -10,6 +10,8 @@ use crate::about::{self, Page};
 pub enum Request {
     /// Print this text and end.
     Print(String),
+    /// Write the extension for VS Code to the output and end.
+    WriteExtension,
     Open(Opening),
 }
 
@@ -20,6 +22,8 @@ pub struct Opening {
     pub folders: Vec<PathBuf>,
     /// The name of a saved connection, or an address.
     pub server: Option<String>,
+    /// VS Code can use every server at once.
+    pub shares: bool,
 }
 
 /// Reads the arguments without the name of the program. An error is a text for the person.
@@ -50,8 +54,13 @@ pub fn read(
                 continue;
             }
             _ if value.is_some() => None,
+            "--vscode-extension" => return Ok(Request::WriteExtension),
             "--" => {
                 only_folders = true;
+                continue;
+            }
+            "--share" => {
+                opening.shares = true;
                 continue;
             }
             "-h" | "--help" => Some(help(program)),
@@ -90,6 +99,8 @@ Without a folder, a panel shows the home folder, or the last one if the settings
 Options:
   -c, --connect SERVER   Open a server in the left panel. SERVER is the name of a saved
                          connection, or an address such as anna@example.org:22/folder
+      --share            Let VS Code use every server that you open
+      --vscode-extension Print the extension for VS Code as a .vsix file
       --notes            Print the release notes
       --licence          Print the licence
   -h, --help             Print this help
@@ -144,7 +155,8 @@ mod tests {
         {
             assert!(help.contains(option), "{option}");
         }
-        assert!(help.lines().take(20).all(|line| line.chars().count() <= 90));
+        assert_eq!(read_all(&["--vscode-extension"]), Ok(Request::WriteExtension));
+        assert!(help.lines().take(22).all(|line| line.chars().count() <= 90));
         assert!(print("--version").starts_with(&format!("Ferro {}, ", about::VERSION)));
         assert_eq!(print("-V"), print("--version"));
         assert!(print("--notes").contains(about::VERSION));
@@ -197,6 +209,7 @@ mod tests {
         for arguments in [&["-c", "Web server"][..], &["--connect", "Web server"]] {
             assert_eq!(open(arguments).server.as_deref(), Some("Web server"));
         }
+        assert!(open(&["--share", "-c", "x"]).shares && !open(&["-c", "x"]).shares);
         let opening = open(&["--connect=anna@example.org/a=b", "."]);
         assert_eq!(opening.server.as_deref(), Some("anna@example.org/a=b"));
         assert_eq!(opening.folders.len(), 1);

@@ -29,6 +29,7 @@ impl App {
         if self.closing.get() || !self.is_busy() {
             let places = self.panels.each_ref().map(|panel| panel.place());
             self.edited.borrow_mut().clear();
+            self.sharing.close();
             self.options.borrow_mut().save_folders(places, &self.options_file);
             return glib::Propagation::Proceed;
         }

@@ -4,7 +4,7 @@ use ferro_common::about::{self, Page};
 use ferro_common::menu::{MENUS, OTHER_KEYS, letter};
 use ratatui::crossterm::event::{KeyCode, KeyEvent};
 
-use super::folders::{NO_EDITOR, NO_VIEWER};
+use super::folders::NO_EDITOR;
 use super::{App, Outside, text};
 use crate::dialog::{Dialog, moved};
 use crate::panel::{Panel, Sort};
@@ -160,7 +160,7 @@ impl App {
             "move" => self.request_transfer(true),
             "rename" => self.request_rename(),
             "new-folder" => self.request_new_folder(),
-            "view" => self.show_file(text::find_viewer(), NO_VIEWER),
+            "view" => self.view_file(),
             "edit" => self.show_file(text::find_editor(), NO_EDITOR),
             "trash" => self.request_trash(),
             "delete" => self.request_delete(),
@@ -179,6 +179,9 @@ impl App {
             "new-connection" => self.edit_connection(None, false),
             "connection-settings" => self.show_connections(true),
             "ssh-keys" => self.show_keys(None),
+            "open-vscode" => self.open_in_vscode(false),
+            "map-drive" => self.map_drive(),
+            "unmap-drives" => self.unmap_drives(),
             "copying" => self.show_copying(),
             "layout" => self.show_layout(),
             "file-list" => self.show_file_list(),

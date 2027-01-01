@@ -11,6 +11,7 @@ mod names;
 mod options;
 mod server_files;
 mod servers;
+mod sharing;
 
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
@@ -18,6 +19,7 @@ use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::{Duration, Instant};
 
+use ferro_bridge::Sharing;
 use ferro_common::ask::{self, Look};
 use ferro_common::bindings::Bindings;
 use ferro_common::options::Options;
@@ -87,6 +89,10 @@ pub struct App {
     settings: Settings,
     keys: Keys,
     connections: Vec<Arc<Connection>>,
+    /// What other programs get from the servers.
+    sharing: Option<Arc<Sharing>>,
+    /// VS Code can use every server at once.
+    shares_servers: bool,
     pub menu: Option<OpenMenu>,
     /// The first one is open.
     pub dialogs: VecDeque<Dialog>,
@@ -131,6 +137,8 @@ impl App {
             settings: Settings::new(config),
             keys: Keys::new(ssh),
             connections: Vec::new(),
+            sharing: None,
+            shares_servers: false,
             menu: None,
             dialogs: VecDeque::new(),
             last_dialog: 0,
@@ -179,14 +187,22 @@ impl App {
         work: impl FnOnce() -> T + Send + 'static,
         then: impl FnOnce(&mut App, T) + Send + 'static,
     ) {
+        self.start_thread(Box::new(move || {
+            let result = work();
+            Box::new(move |app| then(app, result))
+        }));
+    }
+
+    /// Exists only once in the program, whatever the work is.
+    fn start_thread(&mut self, work: Box<dyn FnOnce() -> Call + Send>) {
         self.waiting += 1;
         let send = self.calls.0.clone();
         std::thread::spawn(move || {
-            let result = work();
+            let then = work();
             // The app may be closed already.
             let _ = send.send(Box::new(move |app: &mut App| {
                 app.waiting -= 1;
-                then(app, result);
+                then(app);
             }));
         });
     }

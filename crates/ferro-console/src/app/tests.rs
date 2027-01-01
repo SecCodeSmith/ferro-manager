@@ -566,6 +566,44 @@ fn server_at_the_start() {
     }
 }
 
+/// Scenario: Share every server
+/// Scenario: Nothing to map
+/// Scenario: No desktop
+#[test]
+fn sharing() {
+    let (mut test, server) = (Test::new(), Server::start());
+    let (state, command) = (test.root.join("state"), |test: &mut Test, name| {
+        test.app.run_command(name);
+        test.settle();
+    });
+    let count = |state: &Path| fs::read_dir(state.join("bridge")).map_or(0, Iterator::count);
+    test.app.share_through(Sharing::new(&state), true);
+    command(&mut test, "map-drive");
+    assert_eq!(test.app.note(), Some(ask::ONLY_ON_SERVER));
+    command(&mut test, "unmap-drives");
+    assert_eq!(test.app.note(), Some(ask::NO_DRIVES));
+    assert_eq!(count(&state), 0);
+
+    fs::write(server.path("home/film.mp4"), "film").unwrap();
+    test.app.use_connection(server.open());
+    test.settle();
+    let note = fs::read_dir(state.join("bridge")).unwrap().next().unwrap().unwrap();
+    assert!(fs::read_to_string(note.path()).unwrap().contains(&server.profile().address()));
+    if !sys::has_desktop() {
+        test.on("film.mp4");
+        for key in [KeyCode::F(3), KeyCode::Enter] {
+            test.app.show_note("");
+            test.keys(&[key]);
+            assert_eq!(test.app.note(), Some(ask::NEEDS_DESKTOP));
+        }
+    }
+    let connection = Arc::clone(&test.app.connections[0]);
+    test.app.close_connection(&connection);
+    test.settle();
+    let note = fs::read_to_string(note.path()).unwrap_or_default();
+    assert!(!note.contains(&server.profile().address()));
+}
+
 /// Runs what the app gives to the terminal, as if a person had used the editor.
 fn run_editor(test: &mut Test) {
     let Some(Outside::Run(line, folder)) = test.app.take_terminal_work() else {

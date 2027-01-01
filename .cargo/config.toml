@@ -2,6 +2,8 @@
 # JSON and extensions. Linux uses the one of the system.
 [env]
 LIBSQLITE3_FLAGS = "-USQLITE_ENABLE_FTS3 -USQLITE_ENABLE_FTS3_PARENTHESIS -USQLITE_ENABLE_FTS5 -USQLITE_ENABLE_RTREE -USQLITE_ENABLE_DBSTAT_VTAB -USQLITE_ENABLE_STAT4 -USQLITE_ENABLE_LOAD_EXTENSION -USQLITE_SOUNDEX -DSQLITE_OMIT_LOAD_EXTENSION -DSQLITE_OMIT_JSON"
+# The code in C is never left by a panic, so it needs no tables for that.
+CFLAGS_x86_64_unknown_linux_gnu = "-fno-asynchronous-unwind-tables -fno-unwind-tables"
 
 # Small versions of the code that reads and protects keys. Files on their way to a server are
 # encrypted by OpenSSL, so nothing that takes time gets slower.
@@ -20,7 +22,7 @@ rustflags = [
 
 # A shorter table for loading the program. It needs glibc 2.36 or newer.
 [target.x86_64-unknown-linux-gnu]
-rustflags = ["-Clink-arg=-Wl,-z,pack-relative-relocs"]
+rustflags = ["-Clink-arg=-Wl,-z,pack-relative-relocs,-O2"]
 
 # The runtime of Microsoft's compiler goes into the programs, because a fresh Windows does not have it.
 [target.x86_64-pc-windows-msvc]

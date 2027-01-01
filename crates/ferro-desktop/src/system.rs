@@ -65,6 +65,11 @@ mod unix {
         let _ = writeln!(std::io::stdout(), "{text}");
     }
 
+    /// Sends bytes to a file or another program.
+    pub fn write(bytes: &[u8]) {
+        let _ = std::io::stdout().write_all(bytes);
+    }
+
     pub fn print_error(text: &str) {
         eprintln!("{text}");
     }
@@ -149,6 +154,11 @@ mod windows {
     }
 
     /// Windows gives such a program one way to the terminal, so errors go there too.
+    /// Sends bytes to a file or another program.
+    pub fn write(bytes: &[u8]) {
+        let _ = std::io::stdout().write_all(bytes);
+    }
+
     pub fn print_error(text: &str) {
         print(text);
     }

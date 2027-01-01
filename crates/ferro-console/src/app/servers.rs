@@ -324,6 +324,7 @@ impl App {
         }
         self.show_note(&format!("Connected to {}.", connection.profile().name));
         self.save_waiting_files(&connection);
+        self.share_connection(&connection);
     }
 
     // ----- Closing -----
@@ -352,7 +353,8 @@ impl App {
         self.show_dialog(dialog.start());
     }
 
-    fn close_connection(&mut self, connection: &Arc<Connection>) {
+    pub(super) fn close_connection(&mut self, connection: &Arc<Connection>) {
+        self.stop_sharing(connection);
         connection.close();
         self.connections.retain(|other| !Arc::ptr_eq(other, connection));
         self.panels.iter_mut().for_each(|panel| panel.forget_connection(connection, None));

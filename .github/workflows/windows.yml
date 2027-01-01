@@ -36,7 +36,7 @@ jobs:
             crates: -p ferro-core
           - name: servers
             list: servers
-            crates: -p ferro-remote
+            crates: -p ferro-remote -p ferro-bridge
           - name: the console app
             list: console
             crates: -p ferro-common -p ferro-console

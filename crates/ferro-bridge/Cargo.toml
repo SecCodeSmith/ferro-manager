@@ -1,0 +1,20 @@
+[package]
+name = "ferro-bridge"
+description = "Gives other programs on this computer the files of the servers that Ferro has open"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+ferro-core = { path = "../ferro-core" }
+ferro-remote = { path = "../ferro-remote" }
+getrandom = { version = "0.4.4", features = ["sys_rng"] }
+httpdate = "1.0.3"
+
+[dev-dependencies]
+tempfile = "3.27.0"

@@ -23,6 +23,15 @@ pub const ONLY_CD_ON_SERVER: &str =
     "On a server only cd works. Commands can run only on this computer.";
 pub const VIEW_OR_EDIT: &str =
     "Use View or Edit for a file on a server. To open it with its program, copy it here first.";
+pub const ONLY_ON_SERVER: &str = "Open a folder of a server in a panel first.";
+pub const NEEDS_EXTENSION: &str = "VS Code opens folders of a server with a small extension that \
+    Ferro brings along. It uses the connection of Ferro, so you do not log in again.";
+pub const OPENED_IN_EDITOR: &str = "Opened in VS Code. Keep Ferro open while you work there.";
+pub const DRIVE_TEXT: &str =
+    "Every program can use this folder now, until you close Ferro or the connection.";
+pub const NO_DRIVES: &str = "No folder is mapped.";
+pub const DRIVES_GONE: &str = "The drives are unmapped.";
+pub const NEEDS_DESKTOP: &str = "Pictures, videos and sounds need a desktop.";
 pub const SAVED_BY_ITSELF: &str = "When you save it there, Ferro saves it on the server.";
 pub const ONE_ITEM: &str = "Select one item for this.";
 pub const USED_ONCE: &str = "It is used once and not saved.";

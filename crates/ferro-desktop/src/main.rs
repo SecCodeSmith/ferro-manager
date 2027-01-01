@@ -9,6 +9,7 @@ mod jobs;
 mod note;
 mod panel;
 mod sheet;
+mod slow;
 mod system;
 mod window;
 
@@ -23,6 +24,10 @@ fn main() -> glib::ExitCode {
         Ok(Request::Open(opening)) => opening,
         Ok(Request::Print(text)) => {
             system::print(&text);
+            return glib::ExitCode::SUCCESS;
+        }
+        Ok(Request::WriteExtension) => {
+            system::write(&ferro_bridge::build_extension());
             return glib::ExitCode::SUCCESS;
         }
         Err(problem) => {

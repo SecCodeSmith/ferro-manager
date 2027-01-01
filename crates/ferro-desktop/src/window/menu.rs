@@ -250,7 +250,7 @@ impl App {
     }
 
     pub(super) fn connect_menu(self: &Rc<Self>) {
-        let actions: [(&str, Command); 28] = [
+        let actions: [(&str, Command); 31] = [
             ("copy", |app| app.request_transfer(false)),
             ("move", |app| app.request_transfer(true)),
             ("rename", App::request_rename),
@@ -274,6 +274,9 @@ impl App {
             ("new-connection", App::new_connection),
             ("connection-settings", |app| app.show_connections(true)),
             ("ssh-keys", |app| app.show_keys(None)),
+            ("open-vscode", |app| app.open_in_vscode(false)),
+            ("map-drive", App::map_drive),
+            ("unmap-drives", App::unmap_drives),
             ("copying", App::show_copying),
             ("layout", App::show_layout),
             ("file-list", App::show_file_list),

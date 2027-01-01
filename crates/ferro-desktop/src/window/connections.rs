@@ -8,19 +8,19 @@ use std::sync::Arc;
 use ferro_remote::{
     Connection, Error, Handshake, Key, Keys, Login, Place, Profile, Trust, connect,
 };
+use gtk::glib;
 use gtk::prelude::*;
-use gtk::{gio, glib};
 
 use super::{App, weak_call};
 use crate::sheet::{Look, Sheet, Then, paragraph};
-use crate::{ask, format};
+use crate::{ask, format, slow};
 
 /// Runs slow work on another thread.
 pub(super) async fn run_in_background<T: Send + 'static>(
     work: impl FnOnce() -> Result<T, Error> + Send + 'static,
 ) -> Result<T, Error> {
-    let result = gio::spawn_blocking(work).await;
-    result.unwrap_or_else(|_| Err(Error::Server("an internal error occurred".into())))
+    let result = slow::run(work).await;
+    result.unwrap_or_else(|| Err(Error::Server("an internal error occurred".into())))
 }
 
 pub(super) fn words(error: &Error) -> String {
@@ -533,6 +533,7 @@ impl App {
         self.active_panel().focus();
         self.show_note(&format!("Connected to {name}."), None);
         self.retry_waiting_files(&connection);
+        self.share_connection(&connection);
     }
 
     // ----- Closing -----
@@ -562,6 +563,7 @@ impl App {
     }
 
     fn close_connection(self: &Rc<Self>, connection: &Arc<Connection>) {
+        self.stop_sharing(connection);
         connection.close();
         self.connections.borrow_mut().retain(|other| !Arc::ptr_eq(other, connection));
         self.update_menu();
