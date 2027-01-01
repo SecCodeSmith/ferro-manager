@@ -147,7 +147,7 @@ impl App {
     pub(super) fn run_command(&mut self, command: &str) {
         let (sort, reverse) = (self.active_panel().sort, self.active_panel().reverse);
         match command {
-            "link" => self.show_address_form(),
+            "link" => self.show_address_form(""),
             "disconnect" => self.disconnect_shown(),
             "sort::Name" => self.active_panel().sort_by(Sort::Name, reverse),
             "sort::Size" => self.active_panel().sort_by(Sort::Size, reverse),

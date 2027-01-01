@@ -2,6 +2,7 @@
 #![allow(missing_docs)]
 
 pub mod about;
+pub mod arguments;
 pub mod ask;
 pub mod bindings;
 #[cfg(windows)]

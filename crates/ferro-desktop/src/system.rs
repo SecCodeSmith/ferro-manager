@@ -13,6 +13,8 @@ pub use windows::*;
 
 #[cfg(unix)]
 mod unix {
+    use std::io::Write;
+
     use gtk::gio;
     use gtk::prelude::*;
 
@@ -59,7 +61,12 @@ mod unix {
     }
 
     pub fn print(text: &str) {
-        println!("{text}");
+        // The program that reads the text can close early, such as `head`.
+        let _ = writeln!(std::io::stdout(), "{text}");
+    }
+
+    pub fn print_error(text: &str) {
+        eprintln!("{text}");
     }
 }
 
@@ -137,8 +144,13 @@ mod windows {
                 let _ = writeln!(terminal, "\r\n{text}");
             }
         } else {
-            println!("{text}");
+            let _ = writeln!(std::io::stdout(), "{text}");
         }
+    }
+
+    /// Windows gives such a program one way to the terminal, so errors go there too.
+    pub fn print_error(text: &str) {
+        print(text);
     }
 }
 

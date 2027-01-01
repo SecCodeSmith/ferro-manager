@@ -60,3 +60,8 @@ pub fn find_program(name: &str) -> Option<String> {
     let program = programs.find_map(|program| program)?;
     Some(crate::shell::quote_word(program.to_str()?))
 }
+
+/// The whole path of a folder that was given at the start. Like in the Explorer, links stay links.
+pub fn find_folder(path: &Path) -> Option<PathBuf> {
+    std::path::absolute(path).ok()
+}

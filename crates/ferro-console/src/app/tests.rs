@@ -4,6 +4,7 @@ use std::fs;
 use std::path::MAIN_SEPARATOR;
 
 use ferro_core::{Config, Probe};
+use ferro_remote::Profile;
 use ratatui::Terminal;
 use ratatui::backend::TestBackend;
 use tempfile::TempDir;
@@ -33,7 +34,7 @@ fn engine(root: &Path) -> Engine {
 impl Test {
     fn new() -> Self {
         let dir = TempDir::new().unwrap();
-        let root = crate::sys::find_folder(dir.path()).unwrap();
+        let root = ferro_common::arguments::find_folder(dir.path());
         for folder in ["from", "to", "from/photos"] {
             fs::create_dir(root.join(folder)).unwrap();
         }
@@ -527,6 +528,28 @@ fn on_server() -> (Test, Server) {
     test.app.use_connection(server.open());
     test.settle();
     (test, server)
+}
+
+/// Scenario: Saved connection at the start
+/// Scenario: New address at the start
+#[test]
+fn server_at_the_start() {
+    let (mut test, server) = (Test::new(), Server::start());
+    test.app.open_server("bob@example.org:2222/srv");
+    assert_eq!(test.title(), "SSH link");
+    assert!(test.screen().contains("bob@example.org:2222/srv"));
+    assert!(test.app.connections.is_empty() && test.app.waiting == 0);
+    test.keys(&[KeyCode::Esc]);
+
+    let profile = Profile { name: "Web server".into(), ..server.profile() };
+    test.app.settings.save(None, profile.clone()).unwrap();
+    for text in ["Web server".to_string(), profile.address()] {
+        test.app.open_server(&text);
+        test.settle();
+        // The server is unknown, so Ferro asks first.
+        assert!(test.screen().contains("Fingerprint"), "{text}: {}", test.screen());
+        test.keys(&[KeyCode::Esc]);
+    }
 }
 
 /// Runs what the app gives to the terminal, as if a person had used the editor.

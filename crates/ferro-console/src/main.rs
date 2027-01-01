@@ -1,6 +1,6 @@
 //! Ferro in a terminal.
 //!
-//! `ferro-console [LEFT FOLDER] [RIGHT FOLDER]`
+//! `ferro-console --help` shows the arguments.
 
 mod app;
 mod dialog;
@@ -13,20 +13,25 @@ mod server;
 mod sys;
 mod terminal;
 
+use std::io::Write;
 use std::process::ExitCode;
 
+use ferro_common::arguments::{self, Request};
 use ferro_core::{Config, Engine};
 
 fn main() -> ExitCode {
-    let folders: Vec<_> = std::env::args_os().skip(1).collect();
-    if let Some(option) = folders.iter().find(|text| text.as_encoded_bytes().starts_with(b"-")) {
-        println!("{}", ferro_common::about::usage("ferro-console"));
-        let known = ["--version", "-V", "--help", "-h"].iter().any(|known| option == known);
-        return if known { ExitCode::SUCCESS } else { ExitCode::FAILURE };
-    }
-    // The folders stay right even if a relative one was given.
-    let folders: Vec<_> =
-        folders.iter().filter_map(|path| sys::find_folder(path.as_ref())).collect();
+    let opening = match arguments::read("ferro-console", std::env::args_os().skip(1)) {
+        Ok(Request::Open(opening)) => opening,
+        Ok(Request::Print(text)) => {
+            // The program that reads the text can close early, such as `head`.
+            let _ = writeln!(std::io::stdout(), "{text}");
+            return ExitCode::SUCCESS;
+        }
+        Err(problem) => {
+            eprintln!("{problem}");
+            return ExitCode::from(2);
+        }
+    };
     let engine = match Config::from_env().and_then(Engine::open) {
         Ok(engine) => engine,
         Err(e) => {
@@ -36,7 +41,10 @@ fn main() -> ExitCode {
         }
     };
     let ssh = ferro_common::home().join(".ssh");
-    let app = app::App::new(engine, &ferro_common::config_folder(), ssh, &folders);
+    let mut app = app::App::new(engine, &ferro_common::config_folder(), ssh, &opening.folders);
+    if let Some(server) = &opening.server {
+        app.open_server(server);
+    }
     match terminal::run(app) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {

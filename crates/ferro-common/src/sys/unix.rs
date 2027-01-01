@@ -37,3 +37,8 @@ pub fn find_program(name: &str) -> Option<String> {
         .any(|folder| folder.join(name).is_file())
         .then(|| name.to_string())
 }
+
+/// The whole path of a folder that was given at the start.
+pub fn find_folder(path: &Path) -> Option<PathBuf> {
+    std::fs::canonicalize(path).or_else(|_| std::path::absolute(path)).ok()
+}

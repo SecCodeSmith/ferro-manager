@@ -10,9 +10,9 @@ A short script calls `dpkg-deb` and `rpmbuild`. Both are in Ubuntu, and nothing 
 
 `dpkg-shlibdeps` and `rpmbuild` find them. A list by hand gets old.
 
-### 3. One package at a time
+### 3. Both apps in one package, or one app alone
 
-Both packages have `/usr/bin/ferro-console`, so they exclude each other. Installing one takes the place of the other.
+`ferro` has the same programs as `ferro-ui` and `ferro-console`, so it excludes them and takes their place. The two small ones have no file in common and can be installed together.
 
 ### 4. SQLite of the system, and small encryption code
 

@@ -128,6 +128,14 @@ impl Settings {
         Self { path: folder.join("connections.toml") }
     }
 
+    /// A saved connection by its name, or else by its address.
+    pub fn find(&self, text: &str) -> Result<Option<Profile>, Error> {
+        let mut profiles = self.load()?;
+        let found = profiles.iter().position(|profile| profile.name == text);
+        let found = found.or_else(|| profiles.iter().position(|profile| profile.address() == text));
+        Ok(found.map(|index| profiles.swap_remove(index)))
+    }
+
     /// The saved connections, sorted by name.
     pub fn load(&self) -> Result<Vec<Profile>, Error> {
         let text = match std::fs::read_to_string(&self.path) {

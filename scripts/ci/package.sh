@@ -3,8 +3,8 @@
 #
 #   scripts/ci/package.sh VERSION FOLDER
 #
-# "ferro" holds both apps. "ferro-console" holds only the one for the terminal, for computers
-# without a desktop. Needs dpkg-dev and rpm.
+# "ferro" holds both apps. "ferro-ui" holds only the one for the desktop, and "ferro-console" only
+# the one for the terminal, for computers without a desktop. Needs dpkg-dev and rpm.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 version=$1
@@ -43,13 +43,13 @@ make_root() { # name, apps
     for app in $2; do install -D -m 755 -t "$root/usr/bin" "target/release/$app"; done
     install -d "$root/usr/share/doc/$1"
     install -m 644 -t "$root/usr/share/doc/$1" "$work/documents/$1"/*
-    if [ "$1" = ferro ]; then
+    if [ "$1" != ferro-console ]; then
         install -D -m 644 -t "$root/usr/share/applications" "packaging/$id.desktop"
         install -D -m 644 -t "$root/usr/share/icons/hicolor/scalable/apps" "packaging/$id.svg"
     fi
 }
 
-pack_deb() { # name, other package, summary, description
+pack_deb() { # name, other packages, summary, description
     local root="$work/deb/$1" needs
     mkdir -p "$work/deb" "$work/needs/debian"
     cp -r "$work/root/$1" "$root"
@@ -76,7 +76,7 @@ CONTROL
     dpkg-deb --root-owner-group -Zxz -z9 --build "$root" "$out/$1_${version}_amd64.deb" >/dev/null
 }
 
-pack_rpm() { # name, other package, summary, description
+pack_rpm() { # name, other packages, summary, description
     cat >"$work/$1.spec" <<SPEC
 %global _build_id_links none
 %global __os_install_post %{nil}
@@ -103,6 +103,7 @@ SPEC
 
 mkdir "$work/documents"
 documents "$work/documents/ferro" ferro-desktop ferro-console
+documents "$work/documents/ferro-ui" ferro-desktop
 documents "$work/documents/ferro-console" ferro-console
 about="Ferro works with files in two panels, here and on servers over SSH."
 while IFS='|' read -r name apps other summary more; do
@@ -111,11 +112,12 @@ while IFS='|' read -r name apps other summary more; do
     pack_deb "$name" "$other" "$summary" "$about $more"
     pack_rpm "$name" "$other" "$summary" "$about $more"
 done <<'PACKAGES'
-ferro|ferro ferro-console|ferro-console|Light two-panel file manager|This package has the app for the desktop and the one for the terminal.
+ferro|ferro ferro-console|ferro-ui, ferro-console|Light two-panel file manager|This package has the app for the desktop and the one for the terminal.
+ferro-ui|ferro|ferro|Light two-panel file manager for the desktop|This package has only the app for the desktop.
 ferro-console|ferro-console|ferro|Light two-panel file manager for the terminal|This package has only the app for the terminal.
 PACKAGES
-# The app for the terminal stays a small download.
-for package in "$out"/ferro-console[-_]"$version"*; do
+# One app alone stays a small download.
+for package in "$out"/ferro-{ui,console}[-_]"$version"*; do
     size=$(stat -c %s "$package")
     [ "$size" -lt 1000000 ] || { echo "${package##*/} has $size bytes, and 1 MB is the limit" >&2; exit 1; }
 done

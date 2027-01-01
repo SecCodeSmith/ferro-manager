@@ -19,6 +19,7 @@ use std::rc::{Rc, Weak};
 use std::sync::Arc;
 use std::time::Duration;
 
+use ferro_common::arguments::Opening;
 use ferro_common::ask::{MOVE_TO_TRASH, TRASH};
 use ferro_common::bindings::Bindings;
 use ferro_common::text;
@@ -92,7 +93,7 @@ fn show_start_error(app: &gtk::Application, error: &Error) {
     window.child(&label.build()).default_width(480).default_height(200).build().present();
 }
 
-pub fn open(app: &gtk::Application, folders: &[PathBuf]) {
+pub fn open(app: &gtk::Application, opening: &Opening) {
     let engine = match Config::from_env().and_then(Engine::open) {
         Ok(engine) => engine,
         Err(e) => {
@@ -106,7 +107,8 @@ pub fn open(app: &gtk::Application, folders: &[PathBuf]) {
         Ok(options) => (options, None),
         Err(reason) => (Options::default(), Some(reason)),
     };
-    let panels = [0, 1].map(|index| Panel::new(options.start_folder(index, folders), &options));
+    let panels =
+        [0, 1].map(|index| Panel::new(options.start_folder(index, &opening.folders), &options));
 
     let split = gtk::Paned::builder()
         .start_child(&panels[0].root)
@@ -176,6 +178,9 @@ pub fn open(app: &gtk::Application, folders: &[PathBuf]) {
         let file = format::folder(&this.options_file);
         let text = format!("{file} cannot be read, so the default settings are used: {reason}");
         this.show_note(&text, None);
+    }
+    if let Some(server) = &opening.server {
+        this.open_server(server);
     }
 }
 

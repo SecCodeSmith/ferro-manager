@@ -121,11 +121,6 @@ fn wait(id: u32) -> Option<String> {
 
 // ----- Files and programs -----
 
-/// The whole path of a folder that was given at the start.
-pub fn find_folder(path: &Path) -> Option<PathBuf> {
-    std::fs::canonicalize(path).ok()
-}
-
 /// The root and the disks that were mounted for people.
 pub fn list_disks() -> Vec<(String, PathBuf)> {
     let mounts = std::fs::read_to_string("/proc/self/mountinfo").unwrap_or_default();

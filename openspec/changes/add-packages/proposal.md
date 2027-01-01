@@ -9,6 +9,7 @@ A release had only archives, one for each app. People had to put the files in pl
 ## What Changes
 
 - `ferro` holds both apps, as `.deb`, `.rpm` and `.tar.xz`.
+- `ferro-ui` holds only the app for the desktop. Its download is below 1 MB too.
 - `ferro-console` holds only the app for the terminal, for computers without a desktop.
 - The packages bring a menu entry and an icon.
 

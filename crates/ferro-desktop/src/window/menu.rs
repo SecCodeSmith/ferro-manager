@@ -290,7 +290,7 @@ impl App {
 
         // The entries of a panel make it the active one first.
         let panel_actions: [(&str, Command); 5] = [
-            ("link", App::show_address_form),
+            ("link", |app| app.show_address_form("")),
             ("disconnect", App::disconnect_shown),
             ("places", |app| app.active_panel().open_places()),
             ("go-to", |app| app.active_panel().edit_address()),

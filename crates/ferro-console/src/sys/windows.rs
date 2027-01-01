@@ -138,11 +138,6 @@ pub fn run(command: &mut Command) -> std::io::Result<Option<String>> {
 
 // ----- Files and programs -----
 
-/// The whole path of a folder that was given at the start. Like in the Explorer, links stay links.
-pub fn find_folder(path: &Path) -> Option<PathBuf> {
-    std::path::absolute(path).ok().filter(|path| path.exists())
-}
-
 /// Whether programs with windows can be started. Nobody would see them in a session with SSH.
 pub fn has_desktop() -> bool {
     std::env::var_os("SSH_CONNECTION").is_none()

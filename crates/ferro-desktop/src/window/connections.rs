@@ -325,24 +325,30 @@ impl App {
     // ----- Opening -----
 
     pub(super) fn open_saved(self: &Rc<Self>, name: &str) {
-        match self.settings.load() {
-            Ok(profiles) => {
-                if let Some(profile) = profiles.into_iter().find(|p| p.name == name) {
-                    self.open_connection(profile);
-                }
-            }
+        match self.settings.find(name) {
+            Ok(Some(profile)) => self.open_connection(profile),
+            Ok(None) => {}
+            Err(e) => self.show_error("The connections cannot be read", &e),
+        }
+    }
+
+    /// Opens a saved connection, or asks how to log in at a new address.
+    pub(super) fn open_server(self: &Rc<Self>, name_or_address: &str) {
+        match self.settings.find(name_or_address) {
+            Ok(Some(profile)) => self.open_connection(profile),
+            Ok(None) => self.show_address_form(name_or_address),
             Err(e) => self.show_error("The connections cannot be read", &e),
         }
     }
 
     /// Asks for an address and opens it in the active panel, without saving it first.
-    pub(super) fn show_address_form(self: &Rc<Self>) {
+    pub(super) fn show_address_form(self: &Rc<Self>, address: &str) {
         let keys = self.keys.list().unwrap_or_default();
         let side = if self.active.get() == 0 { "left" } else { "right" };
         let text = format!("The server appears in the {side} panel.");
         let mut sheet = Sheet::new("SSH link", &text);
         let form = Form::new();
-        let address = form.entry("Address", "", "user@server:port/folder");
+        let address = form.entry("Address", address, "user@server:port/folder");
         let mut names: Vec<String> =
             keys.iter().map(|key| format!("Key {}", format::name(&key.path))).collect();
         names.extend(["SSH agent".into(), "Password".into()]);

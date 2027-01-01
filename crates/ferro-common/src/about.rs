@@ -46,12 +46,6 @@ pub fn summary() -> String {
     format!("MIT licence. {owner}")
 }
 
-/// The answer to `--version` and `--help`.
-pub fn usage(program: &str) -> String {
-    let usage = format!("Usage: {program} [LEFT FOLDER] [RIGHT FOLDER]");
-    format!("{}, a two-panel file manager\n{}\n{usage}", title(), summary())
-}
-
 /// Simple Markdown as text: one line for each paragraph, heading and list item.
 fn plain(text: &str) -> String {
     let mut lines: Vec<String> = Vec::new();
@@ -85,7 +79,6 @@ mod tests {
         assert!(licence.starts_with("MIT License\n\nCopyright (c) "));
         assert!(licence.contains("obtaining a copy of this software and associated"));
         assert!(summary().starts_with("MIT licence. Copyright (c) 2"));
-        assert!(usage("ferro").starts_with(&format!("Ferro {VERSION}, ")));
     }
 
     #[test]

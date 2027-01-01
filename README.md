@@ -39,7 +39,7 @@ The console app:
 
 ## Install
 
-Download a file from the [latest release](https://github.com/SecCodeSmith/ferro-manager/releases/latest). `ferro` has both apps, `ferro-console` only the one for the terminal.
+Download a file from the [latest release](https://github.com/SecCodeSmith/ferro-manager/releases/latest). `ferro` has both apps, `ferro-ui` only the one for the desktop (Linux), `ferro-console` only the one for the terminal.
 
 Ubuntu 24.04, Debian 13 or newer:
 
@@ -75,6 +75,20 @@ cargo run --release -p ferro-console
 ```
 
 Release builds are made to be small: about 3 MB for each app.
+
+## Start with folders or a server
+
+Both apps take the same arguments. `--help` shows all of them:
+
+```bash
+ferro ~/Documents /tmp
+```
+
+```bash
+ferro-console --connect anna@example.org
+```
+
+`--connect` also takes the name of a saved connection. Ferro never takes a password here.
 
 ## Keys
 

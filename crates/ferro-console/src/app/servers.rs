@@ -158,22 +158,28 @@ impl App {
     // ----- Opening -----
 
     pub(super) fn open_saved(&mut self, name: &str) {
-        match self.settings.load() {
-            Ok(profiles) => {
-                if let Some(profile) = profiles.into_iter().find(|p| p.name == name) {
-                    self.open_connection(profile);
-                }
-            }
+        match self.settings.find(name) {
+            Ok(Some(profile)) => self.open_connection(profile),
+            Ok(None) => {}
+            Err(e) => self.show_error("The connections cannot be read", &e),
+        }
+    }
+
+    /// Opens a saved connection, or asks how to log in at a new address.
+    pub fn open_server(&mut self, name_or_address: &str) {
+        match self.settings.find(name_or_address) {
+            Ok(Some(profile)) => self.open_connection(profile),
+            Ok(None) => self.show_address_form(name_or_address),
             Err(e) => self.show_error("The connections cannot be read", &e),
         }
     }
 
     /// Asks for an address and opens it in the active panel, without saving it first.
-    pub(super) fn show_address_form(&mut self) {
+    pub(super) fn show_address_form(&mut self, address: &str) {
         let (logins, ways, at) = self.list_logins(None);
         let side = if self.active == 0 { "left" } else { "right" };
         let dialog = Dialog::new("SSH link", &format!("The server appears in the {side} panel."))
-            .text("Address", "", "user@server:port/folder")
+            .text("Address", address, "user@server:port/folder")
             .choice("Log in with", ways, at)
             .check("Save it in the menu", false)
             .close("Cancel", Look::Plain)

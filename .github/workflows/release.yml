@@ -237,14 +237,14 @@ jobs:
           {
             cat notes.md
             printf '\n## Download\n\n'
-            echo "For 64-bit PCs (x86-64) with Windows 10 or 11, or with Linux and glibc 2.39 or newer. **ferro** has both apps, for the desktop and for the terminal. **ferro-console** has only the one for the terminal, for computers without a desktop."
+            echo "For 64-bit PCs (x86-64) with Windows 10 or 11, or with Linux and glibc 2.39 or newer. **ferro** has both apps, for the desktop and for the terminal. **ferro-ui** has only the one for the desktop, and **ferro-console** only the one for the terminal, for computers without a desktop."
             echo
-            echo "| | Both apps | Only the terminal |"
-            echo "| --- | --- | --- |"
-            echo "| Windows 10 and 11 | \`ferro-$VERSION-x86_64-setup.exe\` | \`ferro-console-$VERSION-x86_64-windows.zip\` |"
-            echo "| Ubuntu 24.04, Debian 13 or newer | \`ferro_${VERSION}_amd64.deb\` | \`ferro-console_${VERSION}_amd64.deb\` |"
-            echo "| Fedora | \`ferro-$VERSION-1.x86_64.rpm\` | \`ferro-console-$VERSION-1.x86_64.rpm\` |"
-            echo "| Others, needs GTK 4.12, OpenSSL 3 and SQLite 3 | \`ferro-$VERSION-x86_64-linux.tar.xz\` | \`ferro-console-$VERSION-x86_64-linux.tar.xz\` |"
+            echo "| | Both apps | Only the desktop | Only the terminal |"
+            echo "| --- | --- | --- | --- |"
+            echo "| Windows 10 and 11 | \`ferro-$VERSION-x86_64-setup.exe\` | | \`ferro-console-$VERSION-x86_64-windows.zip\` |"
+            echo "| Ubuntu 24.04, Debian 13 or newer | \`ferro_${VERSION}_amd64.deb\` | \`ferro-ui_${VERSION}_amd64.deb\` | \`ferro-console_${VERSION}_amd64.deb\` |"
+            echo "| Fedora | \`ferro-$VERSION-1.x86_64.rpm\` | \`ferro-ui-$VERSION-1.x86_64.rpm\` | \`ferro-console-$VERSION-1.x86_64.rpm\` |"
+            echo "| Others, needs GTK 4.12, OpenSSL 3 and SQLite 3 | \`ferro-$VERSION-x86_64-linux.tar.xz\` | \`ferro-ui-$VERSION-x86_64-linux.tar.xz\` | \`ferro-console-$VERSION-x86_64-linux.tar.xz\` |"
             echo
             echo "The installer for Windows is not signed, because a certificate costs money every year. So Windows warns about an unknown publisher: choose **More info**, and then **Run anyway**."
             echo
