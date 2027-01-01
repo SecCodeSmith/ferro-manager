@@ -1,5 +1,15 @@
 # Release notes
 
+## 0.1.3
+
+The downloads for Linux are smaller. The ones with only the terminal app are now below 1 MB. Ferro works as before.
+
+### Good to know
+
+- Linux: Ferro now uses the SQLite of the system. The `.deb` and `.rpm` packages install it if it is missing. With the archive, install SQLite 3 yourself if Ferro does not start.
+- Linux: the archives are now `.tar.xz` files instead of `.tar.gz`.
+- Windows: there is nothing new for people who use it.
+
 ## 0.1.2
 
 Ferro now also runs on Windows 10 and 11, with the desktop app and the terminal app in one installer. The Windows version is new and was tested only on test computers so far: use copies of your files first.
