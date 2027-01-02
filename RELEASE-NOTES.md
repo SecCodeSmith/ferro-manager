@@ -2,7 +2,7 @@
 
 ## 0.1.6
 
-Twelve new functions for everyday work, and the downloads for Linux are still a little smaller than before. There was no version 0.1.5.
+Twelve new functions for everyday work, and the Linux packages with one app are still a little smaller than before. The one with both apps grew by 2%. There was no version 0.1.5.
 
 ### New
 
