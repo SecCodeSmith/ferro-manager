@@ -1,5 +1,18 @@
 # Release notes
 
+## 0.1.7
+
+Copying thousands of small files is 5 to 10 times faster.
+
+### Changed
+
+- Many small files are copied in groups. On our test computer, 5,000 files of 4 KB take 0.6 seconds and not 5.7. As before, a file gets its name only when it is complete and safe on the disk.
+- Files that replace others, moves to another disk, and copies from and to servers are as fast as before.
+
+### Fixed
+
+- If another program took the name of a file during the copy, you chose to skip it, and Ferro was stopped right then, the file counted as copied. Continuing a move to another disk could then delete the original. This was very rare.
+
 ## 0.1.6
 
 Twelve new functions for everyday work, and the Linux packages with one app are still a little smaller than before. The one with both apps grew by 2%. There was no version 0.1.5.
