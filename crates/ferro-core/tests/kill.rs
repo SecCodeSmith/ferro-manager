@@ -44,6 +44,14 @@ fn config(root: &Path) -> Config {
     }
 }
 
+/// Small files that are more than the fewest for a group.
+const MANY: usize = 10;
+
+/// Only jobs that copy on one disk have groups, and every file makes the test longer.
+fn has_many_files(job: &str) -> bool {
+    ["copy", "overwrite", "undo-copy"].contains(&job)
+}
+
 struct Case {
     dir: tempfile::TempDir,
     _other: Option<tempfile::TempDir>,
@@ -80,6 +88,12 @@ impl Case {
             original(to.join("single"), 300);
         } else if seed.is_multiple_of(2) {
             original(to.join("tree/other"), 50); // merge
+        }
+        // These are copied as one group, together with the other small files.
+        if has_many_files(job) {
+            for i in 0..MANY {
+                original(from.join(format!("many/{}/{i}", i % 2)), 400 + i);
+            }
         }
         Self { dir, _other: other, root, to, job, originals }
     }
@@ -174,6 +188,12 @@ impl Case {
                     self.job,
                     walk(&self.root)
                 );
+            }
+            if has_many_files(self.job) {
+                let many = &self.originals[self.originals.len() - MANY..];
+                for (i, original) in many.iter().enumerate() {
+                    assert!(has(&format!("tree/many/{}/{i}", i % 2)).as_ref() == Some(original));
+                }
             }
             let source_left = walk(&self.root.join("from")).len();
             assert_eq!(source_left == 0, self.job.starts_with("move"), "{}", self.job);

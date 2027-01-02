@@ -11,10 +11,12 @@ use crate::engine::{Config, Task};
 use crate::error::{Error, Reason};
 use crate::fsx::{self, Ident, Kind, Probe, Renamed};
 use crate::job::{Answer, Cancelled, Event, ItemReport, Outcome, Question, Report, Shared};
-use crate::journal::{JobState, Journal, Op, StepState};
+use crate::journal::{JobState, Journal, NewStep, Op, StepState};
 use crate::plan::{Action, FileInfo, Item, JobKind, Status};
 use crate::sys::{self, Errno, Handle};
 use crate::trash;
+
+mod small_files;
 
 /// Why work on an item stopped.
 enum Halt {
@@ -55,6 +57,18 @@ impl From<Reason> for Halt {
 }
 
 type Work<T> = Result<T, Halt>;
+
+/// Why the whole job stops before its last item.
+enum End {
+    Cancelled,
+    Journal(Error),
+}
+
+impl From<Error> for End {
+    fn from(error: Error) -> Self {
+        Self::Journal(error)
+    }
+}
 
 /// An item that was moved to trash.
 struct Trashed {
@@ -115,6 +129,12 @@ pub(crate) struct Worker {
     renames_many: bool,
     /// Folders whose items are in work.
     open: Vec<usize>,
+    /// Small files that wait to be copied together.
+    queue: Vec<usize>,
+    /// Folders that only wait for files in the queue.
+    complete: Vec<usize>,
+    /// The disk cannot put a group of files in place, so every file is copied alone.
+    copies_alone: bool,
     /// Bytes of the current item that are part of the progress.
     counted: u64,
     /// Whether the current temporary item was created by this job.
@@ -142,6 +162,9 @@ impl Worker {
             on_conflict: options.on_conflict,
             renames_many: plan.kind == JobKind::Rename && plan.target.is_none(),
             open: Vec::new(),
+            queue: Vec::new(),
+            complete: Vec::new(),
+            copies_alone: false,
             counted: 0,
             temp_made: false,
         }
@@ -179,40 +202,62 @@ impl Worker {
     }
 
     fn process_all_items(&mut self) -> Outcome {
-        let mut cancelled = false;
-        for index in 0..self.items.len() {
-            if let Err(e) = self.close_folders(index) {
-                return Outcome::Stopped(e);
-            }
-            if self.items[index].status != Status::Pending {
-                continue;
-            }
-            self.shared.update(|p| p.current.clone_from(&self.items[index].source));
-            self.counted = 0;
-            match self.attempt(index) {
-                Ok(()) => {}
-                Err(Halt::Journal(e)) => return Outcome::Stopped(e),
-                Err(Halt::Cancelled) => {
-                    cancelled = true;
-                    break;
-                }
-                Err(Halt::Item(reason)) => self.mark_not_done(index, reason),
-                Err(Halt::Full) => self.mark_not_done(index, Reason::Full),
-                Err(Halt::Changed) => self.mark_not_done(index, Reason::Changed),
-            }
-        }
+        let cancelled = match self.work_through_items() {
+            Ok(()) => false,
+            Err(End::Cancelled) => true,
+            Err(End::Journal(e)) => return Outcome::Stopped(e),
+        };
         if cancelled {
+            self.queue.clear();
             // Open folders are closed first: they get their permissions even if items are missing.
             for index in 0..self.items.len() {
-                if self.items[index].status == Status::Pending && !self.open.contains(&index) {
+                let is_open = self.open.contains(&index) || self.complete.contains(&index);
+                if self.items[index].status == Status::Pending && !is_open {
                     self.set_status(index, Status::Skipped, Some(Reason::Cancelled));
                 }
             }
         }
-        if let Err(e) = self.close_folders(self.items.len()) {
-            return Outcome::Stopped(e);
+        let closed =
+            self.leave_complete_folders().and_then(|()| self.close_folders(self.items.len()));
+        match closed {
+            Err(e) => Outcome::Stopped(e),
+            Ok(()) if cancelled => Outcome::Cancelled,
+            Ok(()) => Outcome::Finished,
         }
-        if cancelled { Outcome::Cancelled } else { Outcome::Finished }
+    }
+
+    fn work_through_items(&mut self) -> Result<(), End> {
+        for index in 0..self.items.len() {
+            self.close_folders(index)?;
+            if self.items[index].status != Status::Pending {
+                continue;
+            }
+            if self.is_small_copy(index) {
+                self.queue_small_copy(index)?;
+                continue;
+            }
+            // New folders do not depend on the waiting files, everything else can.
+            if self.items[index].action != Action::Folder {
+                self.finish_queue()?;
+            }
+            self.finish_item(index)?;
+        }
+        self.finish_queue()
+    }
+
+    /// Works on one item until its result is known.
+    fn finish_item(&mut self, index: usize) -> Result<(), End> {
+        self.shared.update(|p| p.current.clone_from(&self.items[index].source));
+        self.counted = 0;
+        match self.attempt(index) {
+            Ok(()) => {}
+            Err(Halt::Journal(e)) => return Err(End::Journal(e)),
+            Err(Halt::Cancelled) => return Err(End::Cancelled),
+            Err(Halt::Item(reason)) => self.mark_not_done(index, reason),
+            Err(Halt::Full) => self.mark_not_done(index, Reason::Full),
+            Err(Halt::Changed) => self.mark_not_done(index, Reason::Changed),
+        }
+        Ok(())
     }
 
     fn set_status(&mut self, index: usize, status: Status, reason: Option<Reason>) {
@@ -385,19 +430,30 @@ impl Worker {
         if self.items[index].remove_source {
             self.remove_source(index)?;
         }
+        self.note_hard_link(index);
+        self.mark_done(index);
+        Ok(())
+    }
+
+    fn note_hard_link(&mut self, index: usize) {
         if self.items[index].ident.links > 1 && !self.items[index].remove_source {
             self.notes.entry(index).or_default().push(Note::HardLink);
         }
-        self.mark_done(index);
-        Ok(())
+    }
+
+    fn temporary_path(&self, index: usize, folder: &Path) -> PathBuf {
+        folder.join(format!(".ferro-{:x}-{index}.part", self.id))
     }
 
     fn copy_into_place(&mut self, index: usize) -> Work<()> {
         self.check_unchanged(index)?;
         let destination = self.choose_destination(index)?;
         let folder = destination.path.parent().ok_or(Errno::INVAL)?;
-        let temp = folder.join(format!(".ferro-{:x}-{index}.part", self.id));
-        let step = self.journal.store_intended_step(self.id, index, Op::Temp, &temp, None, None)?;
+        let temp = self.temporary_path(index, folder);
+        let step = self.journal.store_intended_step(
+            self.id,
+            NewStep { item: index, op: Op::Temp, a: &temp, b: None, ident: None },
+        )?;
         self.temp_made = false;
         self.probe.hit("temp.intended", &temp)?;
         let result = self.fill_temporary_item(index, &temp).and_then(|ident| {
@@ -405,6 +461,9 @@ impl Worker {
         });
         // A temporary name that existed before is not ours to remove.
         if result.is_err() && self.temp_made {
+            // Recovery takes a missing temporary item for a finished rename, so the journal has to
+            // know first that the rename did not happen.
+            self.journal.write_waiting_facts(self.id)?;
             let _ = fsx::remove_temporary(&temp);
         }
         self.journal.set_step_state(step, StepState::Reversed);
@@ -428,6 +487,29 @@ impl Worker {
             return Ok(sys::read_ident_at(&to_dir, temp_name)?);
         }
 
+        let (source, file) = self.write_temporary_file(index, temp)?;
+        sys::flush(&file)?;
+        self.probe.hit("temp.flushed", temp)?;
+        if self.verify.unwrap_or(self.items[index].remove_source) {
+            self.check_same_content(&source, &file, planned.size)?;
+        }
+        self.read_ident_of_copy(index, &file)
+    }
+
+    fn read_ident_of_copy(&self, index: usize, file: &Handle) -> Work<Ident> {
+        let ident = sys::read_ident(file)?;
+        if ident.size == self.items[index].ident.size {
+            Ok(ident)
+        } else {
+            Err(Reason::Checksum.into())
+        }
+    }
+
+    /// Copies content and details, but does not wait for the disk. Returns the source and the copy.
+    fn write_temporary_file(&mut self, index: usize, temp: &Path) -> Work<(Handle, Handle)> {
+        let planned = self.items[index].ident;
+        let (from_dir, name) = fsx::open_parent(&self.items[index].source)?;
+        let (to_dir, temp_name) = fsx::open_parent(temp)?;
         let source = sys::open_read(&from_dir, name)?;
         if !planned.unchanged(&sys::read_ident(&source)?) {
             return Err(Reason::Changed.into());
@@ -455,19 +537,10 @@ impl Worker {
         }
         let moving = self.items[index].remove_source;
         let mut notes = copy::copy_details(&self.probe, temp, &source, &file, moving)?;
-        sys::flush(&file)?;
-        self.probe.hit("temp.flushed", temp)?;
-        if self.verify.unwrap_or(moving) {
-            self.check_same_content(&source, &file, planned.size)?;
-        }
-        let ident = sys::read_ident(&file)?;
-        if ident.size != planned.size {
-            return Err(Reason::Checksum.into());
-        }
         let known = self.notes.entry(index).or_default();
         known.clear();
         known.append(&mut notes);
-        Ok(ident)
+        Ok((source, file))
     }
 
     fn check_same_content(&self, source: &Handle, copy: &Handle, size: u64) -> Work<()> {
@@ -515,11 +588,7 @@ impl Worker {
             self.shared.wait_while_paused()?;
             let step = self.journal.store_intended_step(
                 self.id,
-                index,
-                op,
-                from,
-                Some(&target),
-                Some(&ident),
+                NewStep { item: index, op, a: from, b: Some(&target), ident: Some(&ident) },
             )?;
             self.probe.hit("place.intended", &target)?;
             let renamed = if replace {
@@ -605,11 +674,13 @@ impl Worker {
             number = used + 1;
             let step = self.journal.store_intended_step(
                 self.id,
-                index,
-                Op::Trash,
-                path,
-                Some(&stored),
-                Some(ident),
+                NewStep {
+                    item: index,
+                    op: Op::Trash,
+                    a: path,
+                    b: Some(&stored),
+                    ident: Some(ident),
+                },
             )?;
             self.probe.hit("trash.intended", path)?;
             if let Err(e) = trash.write_info(path, &stored, &time) {
@@ -645,11 +716,7 @@ impl Worker {
         let (path, ident) = (self.items[index].source.clone(), self.items[index].ident);
         let step = self.journal.store_intended_step(
             self.id,
-            index,
-            Op::Remove,
-            &path,
-            None,
-            Some(&ident),
+            NewStep { item: index, op: Op::Remove, a: &path, b: None, ident: Some(&ident) },
         )?;
         self.probe.hit("remove.intended", &path)?;
         let (dir, name) = fsx::open_parent(&path)?;
@@ -731,8 +798,10 @@ impl Worker {
     }
 
     fn create_folder(&mut self, index: usize, path: &Path, private: bool) -> Work<()> {
-        let step =
-            self.journal.store_intended_step(self.id, index, Op::Folder, path, None, None)?;
+        let step = self.journal.store_intended_step(
+            self.id,
+            NewStep { item: index, op: Op::Folder, a: path, b: None, ident: None },
+        )?;
         self.probe.hit("folder.intended", path)?;
         let (dir, name) = fsx::open_parent(path)?;
         if let Err(e) = sys::make_dir(&dir, name, private) {
@@ -779,14 +848,31 @@ impl Worker {
                 break;
             }
             self.open.pop();
-            match self.leave_folder(index) {
-                Ok(()) => self.mark_done(index),
-                Err(Halt::Journal(e)) => return Err(e),
-                Err(Halt::Item(reason)) => self.mark_not_done(index, reason),
-                Err(Halt::Full) => self.mark_not_done(index, Reason::Full),
-                Err(Halt::Changed) => self.mark_not_done(index, Reason::Changed),
-                Err(Halt::Cancelled) => self.mark_not_done(index, Reason::Cancelled),
+            if self.queue.is_empty() {
+                self.finish_folder(index)?;
+            } else {
+                self.complete.push(index);
             }
+        }
+        Ok(())
+    }
+
+    /// Finishes the folders that waited for the queue, inner ones first.
+    fn leave_complete_folders(&mut self) -> Result<(), Error> {
+        for index in std::mem::take(&mut self.complete) {
+            self.finish_folder(index)?;
+        }
+        Ok(())
+    }
+
+    fn finish_folder(&mut self, index: usize) -> Result<(), Error> {
+        match self.leave_folder(index) {
+            Ok(()) => self.mark_done(index),
+            Err(Halt::Journal(e)) => return Err(e),
+            Err(Halt::Item(reason)) => self.mark_not_done(index, reason),
+            Err(Halt::Full) => self.mark_not_done(index, Reason::Full),
+            Err(Halt::Changed) => self.mark_not_done(index, Reason::Changed),
+            Err(Halt::Cancelled) => self.mark_not_done(index, Reason::Cancelled),
         }
         Ok(())
     }

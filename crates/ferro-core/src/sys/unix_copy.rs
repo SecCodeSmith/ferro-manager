@@ -102,6 +102,11 @@ pub(crate) fn forget_cached_content(file: &Handle) {
     let _ = fadvise(file, 0, None, Advice::DontNeed);
 }
 
+/// Asks the kernel to begin with the writing now, so that a later flush waits less.
+pub(crate) fn start_writing(file: &Handle) {
+    forget_cached_content(file);
+}
+
 /// Reads until the buffer is full or the file ends.
 pub(crate) fn fill_buffer(fd: &Handle, buffer: &mut [u8], at: u64) -> Io<usize> {
     let mut done = 0;

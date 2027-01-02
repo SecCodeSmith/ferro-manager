@@ -76,7 +76,7 @@ Release build on a virtual machine with a fast disk, ext4, 2026-12-31. `cargo ru
 | 10,000 files of 4 KB, copying | 7.7 s |
 | One file of 4 GB, copying | 2.8 s |
 
-A USB stick or a hard disk will be much slower with small files. The 10 GB file was not measured.
+The small files are faster since the change `speed-up-small-files`. A USB stick or a hard disk will be much slower with small files. The 10 GB file was not measured.
 
 ## Testing
 
@@ -90,7 +90,7 @@ A USB stick or a hard disk will be much slower with small files. The 10 GB file 
 
 ## Risks
 
-- **Flushing each file makes many small files slow.** Measure 10,000 small files. If it is too slow, flush in groups before the sources are removed.
+- **Flushing each file makes many small files slow.** Solved by the change `speed-up-small-files`, which flushes in groups.
 - **Network folders mounted by Linux** can behave differently. NFS and SMB mounts are not promised in this change.
 
 ## Open Questions

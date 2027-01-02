@@ -153,6 +153,23 @@ pub(crate) fn rename_without_replacing(
     is_dir: bool,
     reserve: bool,
 ) -> Io<Renamed> {
+    let (old_dir, _) = open_parent(from)?;
+    let (new_dir, _) = open_parent(to)?;
+    let renamed = rename_without_flushing(probe, from, to, is_dir, reserve)?;
+    if let Renamed::Done = renamed {
+        flush_both_folders(&new_dir, &old_dir)?;
+    }
+    Ok(renamed)
+}
+
+/// Like `rename_without_replacing`, but the caller has to flush both folders.
+pub(crate) fn rename_without_flushing(
+    probe: &Probe,
+    from: &Path,
+    to: &Path,
+    is_dir: bool,
+    reserve: bool,
+) -> Io<Renamed> {
     let (old_dir, old) = open_parent(from)?;
     let (new_dir, new) = open_parent(to)?;
     let exclusive = probe
@@ -164,7 +181,6 @@ pub(crate) fn rename_without_replacing(
             if find_result_of_case_change(from, to) == Some(false) {
                 return Err(Errno::NOSYS);
             }
-            flush_both_folders(&new_dir, &old_dir)?;
             return Ok(Renamed::Done);
         }
         Err(Errno::EXIST) => return Ok(Renamed::Exists),
@@ -213,7 +229,6 @@ pub(crate) fn rename_without_replacing(
             Err(e) => return Err(e),
         }
     }
-    flush_both_folders(&new_dir, &old_dir)?;
     Ok(Renamed::Done)
 }
 

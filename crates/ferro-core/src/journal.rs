@@ -108,6 +108,16 @@ impl JobState {
     }
 }
 
+/// A step that the journal stores before it happens.
+#[derive(Clone, Copy)]
+pub(crate) struct NewStep<'a> {
+    pub item: usize,
+    pub op: Op,
+    pub a: &'a Path,
+    pub b: Option<&'a Path>,
+    pub ident: Option<&'a Ident>,
+}
+
 /// A job in the history.
 #[derive(Debug, Clone)]
 pub struct JobSummary {
@@ -285,38 +295,46 @@ impl Journal {
     }
 
     /// Stores an intended step on disk, together with all results since the last one.
-    pub fn store_intended_step(
+    pub fn store_intended_step(&mut self, job: i64, step: NewStep) -> Result<i64, Error> {
+        let mut id = 0;
+        self.store_intended_steps(job, [step], |stored| id = stored)?;
+        Ok(id)
+    }
+
+    /// Stores several intended steps at once, so that the disk is flushed only once for them.
+    /// `stored` gets their numbers in the same order.
+    pub fn store_intended_steps<'a>(
         &mut self,
         job: i64,
-        item: usize,
-        op: Op,
-        a: &Path,
-        b: Option<&Path>,
-        ident: Option<&Ident>,
-    ) -> Result<i64, Error> {
+        steps: impl IntoIterator<Item = NewStep<'a>>,
+        mut stored: impl FnMut(i64),
+    ) -> Result<(), Error> {
         self.hit_write_probe()?;
-        let waiting = std::mem::take(&mut self.waiting);
         let tx = self.db.transaction()?;
-        write_facts(&tx, job, waiting)?;
-        tx.prepare_cached(
-            "INSERT INTO steps (job, idx, op, a, b, ino, mode, size, mtime_s, mtime_ns)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
-        )?
-        .execute(params![
-            job,
-            item,
-            op as i64,
-            path_to_blob(a),
-            b.map(path_to_blob),
-            ident.map(|i| i.ino.cast_signed()),
-            ident.map(|i| i.mode),
-            ident.map(|i| i.size.cast_signed()),
-            ident.map(|i| i.mtime_s),
-            ident.map(|i| i.mtime_ns),
-        ])?;
-        let id = tx.last_insert_rowid();
+        write_facts(&tx, job, &self.waiting)?;
+        for NewStep { item, op, a, b, ident } in steps {
+            tx.prepare_cached(
+                "INSERT INTO steps (job, idx, op, a, b, ino, mode, size, mtime_s, mtime_ns)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+            )?
+            .execute(params![
+                job,
+                item,
+                op as i64,
+                path_to_blob(a),
+                b.map(path_to_blob),
+                ident.map(|i| i.ino.cast_signed()),
+                ident.map(|i| i.mode),
+                ident.map(|i| i.size.cast_signed()),
+                ident.map(|i| i.mtime_s),
+                ident.map(|i| i.mtime_ns),
+            ])?;
+            stored(tx.last_insert_rowid());
+        }
         tx.commit()?;
-        Ok(id)
+        // Results stay in memory until they are really stored.
+        self.waiting.clear();
+        Ok(())
     }
 
     /// Results wait for the next intended step. If the process dies first, recovery finds the
@@ -340,10 +358,10 @@ impl Journal {
 
     pub fn write_waiting_facts(&mut self, job: i64) -> Result<(), Error> {
         self.hit_write_probe()?;
-        let waiting = std::mem::take(&mut self.waiting);
         let tx = self.db.transaction()?;
-        write_facts(&tx, job, waiting)?;
+        write_facts(&tx, job, &self.waiting)?;
         tx.commit()?;
+        self.waiting.clear();
         Ok(())
     }
 
@@ -413,10 +431,11 @@ impl Journal {
         Ok(rows.collect::<Result<_, _>>()?)
     }
 
+    /// The steps of each item follow each other, also when several items were in work together.
     pub fn read_steps(&self, job: i64) -> Result<Vec<Step>, Error> {
         let mut query = self.db.prepare(
             "SELECT id, idx, op, a, b, state, ino, mode, size, mtime_s, mtime_ns
-             FROM steps WHERE job = ?1 ORDER BY id",
+             FROM steps WHERE job = ?1 ORDER BY idx, id",
         )?;
         let rows = query.query_map([job], |r| {
             let state = match r.get::<_, i64>(5)? {
@@ -478,24 +497,24 @@ impl Journal {
     }
 }
 
-fn write_facts(tx: &Connection, job: i64, facts: Vec<Fact>) -> Result<(), Error> {
+fn write_facts(tx: &Connection, job: i64, facts: &[Fact]) -> Result<(), Error> {
     for fact in facts {
         match fact {
             Fact::Step(id, state) => tx
                 .prepare_cached("UPDATE steps SET state = ?2 WHERE id = ?1")?
-                .execute(params![id, state as i64])?,
+                .execute(params![id, *state as i64])?,
             Fact::Made(id, ident) => tx
                 .prepare_cached("UPDATE steps SET state = 1, ino = ?2, mode = ?3 WHERE id = ?1")?
                 .execute(params![id, ident.ino.cast_signed(), ident.mode])?,
             Fact::Final(item, path) => tx
                 .prepare_cached("UPDATE items SET final = ?3 WHERE job = ?1 AND idx = ?2")?
-                .execute(params![job, item, path_to_blob(&path)])?,
+                .execute(params![job, item, path_to_blob(path)])?,
             Fact::Item(item, status, reason) => {
                 tx.prepare_cached(
                     "UPDATE items SET status = ?3, reason = ?4 WHERE job = ?1 AND idx = ?2",
                 )?
-                .execute(params![job, item, status as i64, reason])?;
-                if status == Status::Done {
+                .execute(params![job, item, *status as i64, reason])?;
+                if *status == Status::Done {
                     tx.prepare_cached(
                         "UPDATE steps SET state = 2 WHERE id =
                          (SELECT undoes FROM items WHERE job = ?1 AND idx = ?2)",

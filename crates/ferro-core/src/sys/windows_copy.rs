@@ -68,6 +68,9 @@ fn write_all(target: &Handle, mut data: &[u8], mut at: u64) -> Io<()> {
 /// Windows has no safe way for this, so the comparison can read from memory.
 pub(crate) fn forget_cached_content(_file: &Handle) {}
 
+/// Windows begins when it wants.
+pub(crate) fn start_writing(_file: &Handle) {}
+
 /// Reads until the buffer is full or the file ends.
 pub(crate) fn fill_buffer(handle: &Handle, buffer: &mut [u8], at: u64) -> Io<usize> {
     let mut done = 0;
