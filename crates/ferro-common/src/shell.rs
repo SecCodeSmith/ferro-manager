@@ -42,6 +42,8 @@ pub struct Word {
     pub start: usize,
     /// What it means, without quotes.
     pub text: String,
+    /// It begins with a `~` without quotes, so this is the home folder and no name.
+    pub is_home: bool,
     /// The quote that is still open.
     pub quote: Option<char>,
     /// The first word of this command, unless it is this one.
@@ -59,6 +61,7 @@ impl Word {
         (!text.contains(signs)).then(|| Self {
             start: line.len() - text.len(),
             text: text.into(),
+            is_home: text.starts_with('~'),
             quote: None,
             command: Some("cd".into()),
         })
@@ -83,6 +86,11 @@ impl Word {
                         word.command.get_or_insert(text);
                     }
                     word.start = at + c.len_utf8();
+                    word.is_home = false;
+                }
+                None if c == '~' && at == word.start => {
+                    word.is_home = true;
+                    word.text.push(c);
                 }
                 _ => word.text.push(c),
             }

@@ -66,6 +66,10 @@ Ferro SHALL select in both panels the items that are missing in the other one, a
 - **WHEN** the person compares the content
 - **THEN** files with different bytes are selected on both sides, whatever their times are
 
+#### Scenario: A server folder that changed
+- **WHEN** the comparison finds an item that the panel has not read yet
+- **THEN** the panel reads the folder again and selects the item too
+
 #### Scenario: Compare with a server
 - **WHEN** one panel shows a folder of a server and the person compares the content
 - **THEN** the files of the server are read and compared in the same way

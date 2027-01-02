@@ -133,9 +133,12 @@ pub const QUOTES: [char; 1] = ['"'];
 /// The word at the end of an unfinished line.
 pub fn read_word(line: &str) -> Word {
     let signs = ['"', '&', '|', '<', '>', '^', '%'];
-    Word::after_cd(line, "cd /d ", &signs)
+    let mut word = Word::after_cd(line, "cd /d ", &signs)
         .or_else(|| Word::after_cd(line, "cd ", &signs))
-        .unwrap_or_else(|| Word::at_end(line, |quote, c, _| quote.is_none() && c == '^'))
+        .unwrap_or_else(|| Word::at_end(line, |quote, c, _| quote.is_none() && c == '^'));
+    // `cd` of Ferro knows the home folder in quotes too.
+    word.is_home |= word.is_for_cd() && word.text.starts_with('~');
+    word
 }
 
 /// A path as one word. `cmd` does not know the `~` of the home folder, but `cd` of Ferro does.

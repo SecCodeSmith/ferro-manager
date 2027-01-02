@@ -51,10 +51,17 @@ pub fn complete(line: &str, at: usize, view: &View, columns: usize) -> Completed
     let say = |note: String| Completed { line: line.into(), at, note };
     let is_local = view.place.is_local();
     let separates = |c: char| if is_local { is_separator(c) } else { c == '/' };
+    // Only the person can mean the home folder. A folder can have the name `~` too.
+    let is_home = word.is_home && word.text.chars().nth(1).is_none_or(separates);
+    let as_written = |path: String, separator: char| match path.starts_with('~') && !is_home {
+        true => format!(".{separator}{path}"),
+        false => path,
+    };
     let cut = word.text.rfind(separates).map_or(0, |index| index + 1);
     let (folder, start) = word.text.split_at(cut);
 
-    let mut hits = match find_hits(&word, folder, start, view) {
+    let searched = as_written(folder.to_string(), '/');
+    let mut hits = match find_hits(&word, is_home, &searched, start, view) {
         Ok(hits) => hits,
         Err(reason) => return say(reason.into()),
     };
@@ -79,7 +86,8 @@ pub fn complete(line: &str, at: usize, view: &View, columns: usize) -> Completed
         }
     };
     let is_finished = matches!(hits.as_slice(), [only] if !only.folder);
-    let quoted = shell::quote_path(&format!("{folder}{name}"), word.is_for_cd());
+    let quoted =
+        shell::quote_path(&as_written(format!("{folder}{name}"), separator), word.is_for_cd());
     // The quote after the cursor belongs to the old word.
     let after = word.quote.and_then(|quote| after.strip_prefix(quote)).unwrap_or(after);
     let mut line = format!("{}{quoted}", &before[..word.start]);
@@ -95,12 +103,13 @@ pub fn complete(line: &str, at: usize, view: &View, columns: usize) -> Completed
 
 fn find_hits(
     word: &Word,
+    is_home: bool,
     folder: &str,
     start: &str,
     view: &View,
 ) -> Result<Vec<Hit>, &'static str> {
     // These are whole names already, and only the separator is missing.
-    if start == ".." || word.text == "~" {
+    if start == ".." || (is_home && word.text == "~") {
         return Ok(vec![Hit { name: start.into(), folder: true }]);
     }
     let here = &view.place.path;
@@ -288,6 +297,23 @@ mod tests {
         assert_eq!(test.line("cat no| x"), "cat notes.txt| x");
         assert_eq!(test.line("cat photos/..|"), "cat photos/../|");
         assert_eq!(test.line("echo x >no|"), "echo x >notes.txt |");
+    }
+
+    /// Scenario: A folder with the name of the home folder
+    #[test]
+    fn named_like_home() {
+        let test = Test::new(&["~/", "~/inside"]);
+        let quoted = if cfg!(windows) { "rm .\\~\\" } else { "rm './~/'" };
+        let quoted = quoted.replace('\\', "/");
+        let typed: &[&str] = match cfg!(windows) {
+            true => &["rm |", "rm \"~|", "rm ./~|"],
+            false => &["rm |", "rm '~|", "rm '~'|", "rm \\~|", "rm ./~|"],
+        };
+        for line in typed {
+            assert_eq!(test.line(line).replace('|', ""), quoted, "{line}");
+        }
+        let line = if cfg!(windows) { "ls \"~/in|" } else { "ls '~/in|" };
+        assert!(test.line(line).contains("./~/inside"), "{}", test.line(line));
     }
 
     /// Scenario: Several names fit

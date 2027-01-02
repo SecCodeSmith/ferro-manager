@@ -1,7 +1,7 @@
 //! One folder panel.
 
 use std::cmp::Ordering;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::ffi::OsString;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -11,6 +11,7 @@ use std::time::{Duration, SystemTime};
 use ferro_common::list::{Entry, Shown, read_folder};
 use ferro_common::options::Options;
 use ferro_common::pattern::Pattern;
+use ferro_common::tools::folder_size::Sizes;
 use ferro_common::tools::jump::{Jump, Step};
 use ferro_common::tools::{View, archive};
 use ferro_common::trail::Trail;
@@ -55,7 +56,7 @@ pub struct Panel {
     /// The letters that look for a name.
     pub jump: Option<Jump>,
     /// Counted folders of this place.
-    sizes: HashMap<OsString, u64>,
+    sizes: Sizes,
     trail: Trail,
     reading: Option<(Receiver<Shown>, Then)>,
     /// When the folder itself was changed last, to notice changes of other programs.
@@ -79,7 +80,7 @@ impl Panel {
             hidden: options.hidden_files,
             filter: String::new(),
             jump: None,
-            sizes: HashMap::new(),
+            sizes: Sizes::default(),
             trail: Trail::default(),
             reading: None,
             changed: None,
@@ -153,8 +154,13 @@ impl Panel {
 
     /// Marks exactly these names.
     pub fn mark(&mut self, names: HashSet<OsString>) {
+        let there: HashSet<_> = self.entries.iter().map(|entry| &entry.name).collect();
+        let is_old = names.iter().any(|name| !there.contains(name));
         self.picked = names;
-        self.forget_missing_picks();
+        if is_old {
+            // A server does not tell about new files. Reading forgets what is really missing.
+            self.refresh();
+        }
     }
 
     fn forget_missing_picks(&mut self) {
@@ -203,17 +209,13 @@ impl Panel {
     }
 
     pub fn use_sizes(&mut self, sizes: Vec<(OsString, u64)>) {
-        self.sizes.extend(sizes);
+        self.sizes.add(sizes, self.entries.iter());
         self.show_sizes();
         self.sort_by(self.sort, self.reverse);
     }
 
     fn show_sizes(&mut self) {
-        for entry in self.entries.iter_mut().filter(|entry| entry.folder) {
-            if let Some(size) = self.sizes.get(&entry.name) {
-                (entry.size, entry.counted) = (*size, true);
-            }
-        }
+        self.sizes.show_in(&mut self.entries);
     }
 
     /// `3 of 12 items selected, 4 MB`, like in the desktop app.

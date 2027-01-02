@@ -14,6 +14,10 @@ Ferro SHALL use a changed setting at once and keep it for the next start. A file
 - **WHEN** settings are saved and read again
 - **THEN** they are the same
 
+#### Scenario: Two windows of Ferro
+- **WHEN** a second Ferro is open, a favourite is added in one and the other changes a setting or closes
+- **THEN** the favourite stays
+
 #### Scenario: Settings of another version
 - **WHEN** the file lacks a setting or has an unknown one
 - **THEN** the default value is used, or the unknown one is ignored

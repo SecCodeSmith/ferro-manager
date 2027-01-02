@@ -116,6 +116,8 @@ pub struct App {
     system_is_dark: bool,
     /// Work of a function, and the window that shows it.
     work: Option<tools::Shown>,
+    /// Until when closing waits for this work.
+    work_limit: Instant,
     /// A folder to open when this server is connected.
     goal: Option<(String, PathBuf)>,
     /// Calls that have not come back yet.
@@ -161,6 +163,7 @@ impl App {
             calls: channel(),
             system_is_dark: false,
             work: None,
+            work_limit: Instant::now(),
             goal: None,
             waiting: 0,
             watched: Instant::now(),
@@ -252,7 +255,8 @@ impl App {
     }
 
     pub fn is_done(&self) -> bool {
-        self.closing && self.jobs.is_empty() && self.saving == 0
+        let waits = self.work.is_some() && Instant::now() < self.work_limit;
+        self.closing && self.jobs.is_empty() && self.saving == 0 && !waits
     }
 
     // ----- Messages -----
@@ -441,6 +445,11 @@ impl App {
         self.closing = true;
         self.dialogs.clear();
         self.jobs.iter().for_each(|running| running.job.cancel());
+        if let Some(shown) = &self.work {
+            shown.watch.stop();
+            // It can hang on a dead network.
+            self.work_limit = Instant::now() + Duration::from_secs(3);
+        }
         let places = self.panels.each_ref().map(|panel| panel.place.clone());
         self.options.save_folders(places, &self.options_file);
     }

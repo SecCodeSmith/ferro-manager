@@ -3,7 +3,7 @@
 use std::fs;
 use std::path::MAIN_SEPARATOR;
 
-use ferro_common::tools::Next;
+use ferro_common::tools::{Next, Work};
 use ferro_core::{Config, Probe};
 use ferro_remote::Profile;
 use ratatui::Terminal;
@@ -1270,6 +1270,41 @@ fn compare_with_server() {
     assert!(test.app.dialogs.is_empty());
     assert_eq!((test.marks(0), test.marks(1)), (vec!["folder", "new", "other"], vec!["other"]));
     assert_eq!(test.app.note(), Some("3 items selected here, 1 in the other panel."));
+}
+
+/// Scenario: A server folder that changed
+#[test]
+fn compare_reads_again() {
+    let (mut test, server) = on_server();
+    fs::write(server.path("home/late"), "1").unwrap();
+    test.app.run_command("compare");
+    test.keys(&[KeyCode::Right, KeyCode::Enter]);
+    wait_for_work(&mut test);
+    assert!(test.marks(0).contains(&"late"), "{:?}", test.marks(0));
+}
+
+/// Scenario: Work that does not stop
+#[test]
+fn work_that_hangs() {
+    let mut test = Test::new();
+    let (end, wait) = std::sync::mpsc::channel::<()>();
+    let work = Work::new("Slow", move |_| {
+        let _ = wait.recv();
+        Next::Note("Late".into())
+    });
+    test.app.follow(Next::Work(work.until_stopped()));
+    for _ in 0..2 {
+        assert_eq!(test.title(), "Slow");
+        test.app.handle_key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE));
+    }
+    assert!(test.app.dialogs.is_empty());
+    test.app.close();
+    assert!(!test.app.is_done());
+    test.app.work_limit = Instant::now();
+    assert!(test.app.is_done());
+    drop(end);
+    wait_for_work(&mut test);
+    assert_eq!(test.app.note(), Some("Late"));
 }
 
 /// Scenario: Jump while typing

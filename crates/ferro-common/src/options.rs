@@ -166,8 +166,21 @@ impl Options {
                 None => folder_outside(place.path),
             };
             self.folders = places.map(folder).to_vec();
-            // The app is closing, so there is nobody to tell.
-            let _ = self.save(file);
+            // Another Ferro can have changed the other settings.
+            if let Ok(mut saved) = Self::load(file) {
+                saved.folders.clone_from(&self.folders);
+                // The app is closing, so there is nobody to tell.
+                let _ = saved.save(file);
+            }
+        }
+    }
+
+    /// Takes the favourites that another Ferro added or removed meanwhile.
+    pub fn read_favourites(&mut self, file: &Path) {
+        if file.exists()
+            && let Ok(saved) = Self::load(file)
+        {
+            self.favourites = saved.favourites;
         }
     }
 
@@ -232,6 +245,28 @@ mod tests {
         options.save(&path).unwrap();
         assert_eq!(Options::load(&path).unwrap(), options);
         assert_eq!(std::fs::read_dir(folder.join("new")).unwrap().count(), 1);
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    /// Scenario: Two windows of Ferro
+    #[test]
+    fn two_apps() {
+        let folder = folder("two");
+        let path = folder.join("settings.toml");
+        let favourite = |name: &str| (name.to_string(), vec!["/srv".to_string()]);
+        let mut first = Options { remember_folders: true, ..Options::default() };
+        first.save(&path).unwrap();
+        let mut second = Options::load(&path).unwrap();
+        second.favourites = [favourite("Work")].into();
+        second.hidden_files = true;
+        second.save(&path).unwrap();
+
+        first.save_folders([Place::local("/a"), Place::local("/b")], &path);
+        let saved = Options::load(&path).unwrap();
+        assert_eq!((&saved.favourites, saved.hidden_files), (&second.favourites, true));
+        assert_eq!(saved.folders, [PathBuf::from("/a"), "/b".into()]);
+        first.read_favourites(&path);
+        assert_eq!(first.favourites, second.favourites);
         std::fs::remove_dir_all(folder).unwrap();
     }
 

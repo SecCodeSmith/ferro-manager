@@ -4,7 +4,32 @@ use super::*;
 
 impl App {
     pub(super) fn is_busy(&self) -> bool {
-        self.jobs.count() > 0 || self.command.is_running()
+        self.jobs.count() > 0 || self.command.is_running() || self.is_working()
+    }
+
+    fn is_working(&self) -> bool {
+        !self.work.borrow().is_empty()
+    }
+
+    /// Stops everything and closes the window when it has ended.
+    fn stop_and_close(self: &Rc<Self>) {
+        self.closing.set(true);
+        self.jobs.cancel_all();
+        self.command.kill();
+        self.work.borrow().iter().for_each(|watch| watch.stop());
+        let weak = Rc::downgrade(self);
+        // Jobs clean up first. Other work can hang on a dead network, so it gets less time.
+        let limit = Instant::now() + Duration::from_secs(3);
+        glib::timeout_add_local(Duration::from_millis(50), move || match weak.upgrade() {
+            Some(app) if app.jobs.count() > 0 || (app.is_working() && Instant::now() < limit) => {
+                glib::ControlFlow::Continue
+            }
+            Some(app) => {
+                app.window.close();
+                glib::ControlFlow::Break
+            }
+            None => glib::ControlFlow::Break,
+        });
     }
 
     pub(super) fn handle_close(self: &Rc<Self>) -> glib::Propagation {
@@ -33,6 +58,15 @@ impl App {
             self.options.borrow_mut().save_folders(places, &self.options_file);
             return glib::Propagation::Proceed;
         }
+        if self.jobs.count() == 0 && self.is_working() {
+            let text = "If you close Ferro now, it stops in the middle.";
+            let mut sheet = Sheet::new("Ferro is still working", text);
+            sheet.button(&self.sheets, "Keep open", Look::Main, || {});
+            let stop = weak_call(self, App::stop_and_close);
+            sheet.button(&self.sheets, "Stop and close", Look::Plain, stop);
+            self.sheets.show(sheet);
+            return glib::Propagation::Stop;
+        }
         if self.jobs.count() == 0 {
             let text = "If you close Ferro now, the command is stopped.";
             let mut sheet = Sheet::new("A command is still running", text);
@@ -50,21 +84,7 @@ impl App {
         }
         let mut sheet = Sheet::new("A job is still running", ask::STILL_RUNNING);
         sheet.button(&self.sheets, "Keep open", Look::Main, || {});
-        let cancel = weak_call(self, |app| {
-            app.closing.set(true);
-            app.jobs.cancel_all();
-            app.command.kill();
-            let weak = Rc::downgrade(app);
-            // The jobs clean up first.
-            glib::timeout_add_local(Duration::from_millis(50), move || match weak.upgrade() {
-                Some(app) if app.jobs.count() > 0 => glib::ControlFlow::Continue,
-                Some(app) => {
-                    app.window.close();
-                    glib::ControlFlow::Break
-                }
-                None => glib::ControlFlow::Break,
-            });
-        });
+        let cancel = weak_call(self, App::stop_and_close);
         sheet.button(&self.sheets, "Cancel job and close", Look::Plain, cancel);
         self.sheets.show(sheet);
         glib::Propagation::Stop

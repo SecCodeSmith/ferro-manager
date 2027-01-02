@@ -79,6 +79,10 @@ The app SHALL show changes by other programs and MUST NOT leave a running job wi
 - **WHEN** another program creates a file in a shown folder
 - **THEN** the file appears without a key
 
+#### Scenario: Work that does not stop
+- **WHEN** work of a function hangs, for example on a dead network, and the person presses Escape twice
+- **THEN** its window closes, and Ferro can be closed too
+
 #### Scenario: Close during a job
 - **WHEN** the person exits while a job runs
 - **THEN** the app asks, and cancels and cleans up the job before it ends

@@ -14,6 +14,10 @@ With text in the command line, Tab SHALL complete the word before the cursor: th
 - **WHEN** exactly one name begins with the word
 - **THEN** it is completed, with a space after a file and a separator after a folder
 
+#### Scenario: A folder with the name of the home folder
+- **WHEN** Tab completes an item of the panel whose name is `~`, also if it was typed in quotes
+- **THEN** the line has a path that begins with `./`, so that the command never means the home folder
+
 #### Scenario: Several names fit
 - **WHEN** more than one name begins with the word
 - **THEN** the common beginning is completed, and the names and their number are shown

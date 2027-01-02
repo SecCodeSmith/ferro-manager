@@ -195,9 +195,11 @@ impl App {
             }
             _ => glib::ControlFlow::Break,
         });
+        self.work.borrow_mut().push(Arc::clone(&watch));
         let (app, seen, run) = (Rc::clone(self), Arc::clone(&watch), work.run);
         glib::spawn_future_local(async move {
             let next = slow::run(move || run(&seen)).await.unwrap_or(Next::Nothing);
+            app.work.borrow_mut().retain(|other| !Arc::ptr_eq(other, &watch));
             app.sheets.dismiss(&root);
             if work.keeps_partial || !watch.is_stopped() {
                 app.follow(next);

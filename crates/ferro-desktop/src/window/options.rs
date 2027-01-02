@@ -18,6 +18,7 @@ impl App {
     /// Changes settings, uses them at once and saves them.
     pub(super) fn change_options(self: &Rc<Self>, change: impl FnOnce(&mut Options)) {
         let shared = self.options.borrow().share_servers;
+        self.options.borrow_mut().read_favourites(&self.options_file);
         change(&mut self.options.borrow_mut());
         if shared && !self.options.borrow().share_servers {
             self.end_sharing();

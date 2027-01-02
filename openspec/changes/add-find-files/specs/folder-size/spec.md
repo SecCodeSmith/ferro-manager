@@ -10,6 +10,10 @@ Defines how a person sees what folders hold.
 
 Ferro SHALL add up the sizes of all files in a folder and below it, hidden ones too, on this computer and on servers. It MUST NOT follow links, and it SHALL leave out the same system folders as a search.
 
+#### Scenario: A changed folder
+- **WHEN** the time of a counted folder changes
+- **THEN** the panel does not show its old size any more
+
 #### Scenario: Size of selected folders
 - **WHEN** folders are selected, or the cursor is on one
 - **THEN** the panel shows their sizes, and a note tells the total

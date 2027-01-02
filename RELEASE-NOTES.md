@@ -26,6 +26,7 @@ Twelve new functions for everyday work, and the downloads for Linux are still a 
 ### Fixed
 
 - Linux: on KDE Plasma with the Breeze style, texts were too dark to read.
+- Desktop app: a quick F8 while a large folder was still opening could move a file with the same name in the new folder to the trash, although the panel still showed the old one.
 
 ### Good to know
 

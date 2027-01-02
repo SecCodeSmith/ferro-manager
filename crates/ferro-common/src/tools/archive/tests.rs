@@ -209,7 +209,7 @@ fn only_for_reading() {
     let inside = Place::local(test.open_folder(&test.pack("a.tar", "-c")).join("sub"));
     let outside = Place::local(&test.root);
     let changes = ["move", "rename", "new-folder", "edit", "permissions", "new-link", "trash"];
-    for command in changes.into_iter().chain(["delete", "rename-many"]) {
+    for command in changes.into_iter().chain(["delete", "rename-many", "open-vscode"]) {
         assert!(refuses(command, &inside, &outside), "{command}");
         assert!(!refuses(command, &outside, &outside), "{command}");
     }

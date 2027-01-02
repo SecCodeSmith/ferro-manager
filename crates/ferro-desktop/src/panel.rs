@@ -4,7 +4,7 @@ mod locations;
 mod table;
 
 use std::cell::{Cell, RefCell};
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -14,6 +14,7 @@ use std::time::Duration;
 use ferro_bridge::media;
 use ferro_common::pattern::Pattern;
 use ferro_common::tools::favourites::{self, Favourite};
+use ferro_common::tools::folder_size::Sizes;
 use ferro_common::tools::jump::{Jump, Step};
 use ferro_common::tools::{View, archive};
 use ferro_remote::{Connection, Place};
@@ -33,7 +34,7 @@ enum Then {
     /// One name, after going up.
     Name(OsString),
     /// Items that just got these names.
-    Renamed(HashSet<OsString>),
+    Names(HashSet<OsString>),
     /// What was selected before.
     Keep,
 }
@@ -50,7 +51,11 @@ pub struct Panel {
     /// The letters that look for a name.
     jump: RefCell<Option<Jump>>,
     /// Counted folders of this place.
-    sizes: RefCell<HashMap<OsString, u64>>,
+    sizes: RefCell<Sizes>,
+    /// The rows still belong to the folder before, so no key may work with them.
+    is_old: Cell<bool>,
+    /// What to select when the folder is read.
+    next: RefCell<Option<Then>>,
     folders_first: Rc<Cell<bool>>,
     folder_order: gtk::CustomSorter,
     time: gtk::ColumnViewColumn,
@@ -159,6 +164,8 @@ impl Panel {
             filter: RefCell::default(),
             jump: RefCell::default(),
             sizes: RefCell::default(),
+            is_old: Cell::new(false),
+            next: RefCell::default(),
             folders_first,
             folder_order,
             time,
@@ -393,7 +400,8 @@ impl Panel {
     }
 
     fn objects(&self) -> impl Iterator<Item = glib::Object> {
-        (0..self.selection.n_items()).filter_map(|position| self.selection.item(position))
+        let count = if self.is_old.get() { 0 } else { self.selection.n_items() };
+        (0..count).filter_map(|position| self.selection.item(position))
     }
 
     /// The panel as a function of both apps sees it.
@@ -414,7 +422,14 @@ impl Panel {
     }
 
     /// Marks exactly these names.
-    pub fn mark(&self, names: &HashSet<OsString>) {
+    pub fn mark(self: &Rc<Self>, names: &HashSet<OsString>) {
+        let there: HashSet<_> =
+            self.objects().map(|object| entry_of(&object).name.clone()).collect();
+        if !names.is_subset(&there) {
+            // A server does not tell about new files.
+            self.marking.set(true);
+            return self.start_reading(Then::Names(names.clone()));
+        }
         let marked = gtk::Bitset::new_empty();
         for (position, object) in (0..).zip(self.objects()) {
             if names.contains(&entry_of(&object).name) {
@@ -487,7 +502,11 @@ impl Panel {
     }
 
     pub fn use_sizes(self: &Rc<Self>, sizes: &[(OsString, u64)]) {
-        self.sizes.borrow_mut().extend(sizes.iter().cloned());
+        {
+            let objects: Vec<_> = self.objects().collect();
+            let entries: Vec<_> = objects.iter().map(entry_of).collect();
+            self.sizes.borrow_mut().add(sizes.to_vec(), entries.iter().map(|entry| &**entry));
+        }
         self.start_reading(Then::Keep);
     }
 
@@ -505,6 +524,9 @@ impl Panel {
     fn selected_objects(&self) -> Vec<glib::Object> {
         let set = self.selection.selection();
         let mut found = Vec::new();
+        if self.is_old.get() {
+            return found;
+        }
         if let Some((iter, first)) = gtk::BitsetIter::init_first(&set) {
             found.extend(self.selection.item(first));
             for next in iter {
@@ -573,7 +595,8 @@ impl Panel {
     }
 
     fn open_row(self: &Rc<Self>, position: u32) {
-        let Some(object) = self.selection.item(position) else { return };
+        let object = self.selection.item(position).filter(|_| !self.is_old.get());
+        let Some(object) = object else { return };
         let entry = entry_of(&object);
         if leads_up(&entry) {
             drop(entry);
@@ -684,6 +707,7 @@ impl Panel {
             self.filter.take();
             self.sizes.take();
             self.jump.take();
+            self.is_old.set(true);
         }
         *self.place.borrow_mut() = place;
         if is_slow {
@@ -733,7 +757,7 @@ impl Panel {
     /// Reads the folder again, and selects items that just got these names, if they are here.
     pub fn show_renamed(self: &Rc<Self>, folder: &Place, names: HashSet<OsString>) {
         if *folder == self.place() {
-            self.start_reading(Then::Renamed(names));
+            self.start_reading(Then::Names(names));
         } else {
             self.refresh();
         }
@@ -752,12 +776,15 @@ impl Panel {
                 Some(_) => *self.monitor.borrow_mut() = None,
                 None => self.watch_folder(&place.path),
             }
+            // Reading again before the end must not forget this.
+            self.next.replace(Some(then));
         }
         let panel = Rc::clone(self);
         glib::spawn_future_local(async move {
             let result = slow::run(move || read_folder(&place, hidden)).await;
             if panel.turn.get() == turn {
                 let broken = || Err("This folder cannot be opened.".to_string());
+                let then = panel.next.take().unwrap_or(Then::Keep);
                 panel.show_content(result.unwrap_or_else(broken), then);
             }
         });
@@ -779,17 +806,13 @@ impl Panel {
     }
 
     fn show_content(&self, result: Shown, then: Then) {
+        self.is_old.set(false);
         let had_focus = self.had_focus.take() || self.has_focus();
         let content = match result {
             Ok(mut content) => {
                 let filter = Pattern::new(&self.filter.borrow());
                 content.entries.retain(|entry| entry.fits(&filter));
-                let sizes = self.sizes.borrow();
-                for entry in content.entries.iter_mut().filter(|entry| entry.folder) {
-                    if let Some(size) = sizes.get(&entry.name) {
-                        (entry.size, entry.counted) = (*size, true);
-                    }
-                }
+                self.sizes.borrow().show_in(&mut content.entries);
                 content
             }
             Err(text) => {
@@ -810,7 +833,7 @@ impl Panel {
                 self.marking.set(false);
                 HashSet::from([name])
             }
-            Then::Renamed(names) => names,
+            Then::Names(names) => names,
             Then::Keep => {
                 self.selected_objects().iter().map(|object| entry_of(object).name.clone()).collect()
             }

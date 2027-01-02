@@ -11,7 +11,7 @@ use crate::dialog::Field;
 
 /// Work that runs, and its window.
 pub(super) struct Shown {
-    watch: Arc<Watch>,
+    pub(super) watch: Arc<Watch>,
     dialog: u64,
 }
 
@@ -122,8 +122,10 @@ impl App {
         let (stopped, keeps) = (Arc::clone(&watch), work.keeps_partial);
         let dialog = Dialog::new(&work.title, "");
         let dialog = dialog.button(work.stop, Look::Plain, move |app, mut dialog| {
+            // If the work hangs, the second time only closes the window.
+            let is_first = !stopped.is_stopped();
             stopped.stop();
-            if keeps {
+            if keeps && is_first {
                 dialog.text = "Stopping…".into();
                 // The result comes at once.
                 let id = app.show_dialog(dialog);

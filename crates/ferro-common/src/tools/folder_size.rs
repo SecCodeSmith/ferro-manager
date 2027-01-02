@@ -2,13 +2,46 @@
 
 use std::collections::{HashMap, HashSet};
 use std::ffi::OsString;
+use std::time::SystemTime;
 
 use ferro_core::Kind;
 use ferro_remote::Place;
 
 use super::tree::{Walk, count};
-use super::{Context, Next, Watch, Work};
+use super::{Context, Entry, Next, Watch, Work};
 use crate::format;
+
+/// Counted folders of one place. Each is known as long as its folder has the same time.
+#[derive(Default)]
+pub struct Sizes(HashMap<OsString, (u64, Option<SystemTime>)>);
+
+impl Sizes {
+    pub fn add<'a>(
+        &mut self,
+        sizes: Vec<(OsString, u64)>,
+        entries: impl Iterator<Item = &'a Entry>,
+    ) {
+        let times: HashMap<_, _> = entries.map(|entry| (&entry.name, entry.modified)).collect();
+        for (name, size) in sizes {
+            let time = times.get(&name).copied().flatten();
+            self.0.insert(name, (size, time));
+        }
+    }
+
+    pub fn show_in(&self, entries: &mut [Entry]) {
+        for entry in entries.iter_mut().filter(|entry| entry.folder) {
+            if let Some((size, time)) = self.0.get(&entry.name)
+                && *time == entry.modified
+            {
+                (entry.size, entry.counted) = (*size, true);
+            }
+        }
+    }
+
+    pub fn clear(&mut self) {
+        self.0.clear();
+    }
+}
 
 pub fn start(context: &Context) -> Next {
     let here = &context.here;
@@ -131,6 +164,22 @@ mod tests {
             fs::write(path, vec![b'x'; size]).unwrap();
         }
         dir
+    }
+
+    /// Scenario: A changed folder
+    #[test]
+    fn forgets_changed() {
+        let dir = make();
+        let read = || read_folder(&Place::local(dir.path()), false).unwrap().entries;
+        let (mut entries, mut sizes) = (read(), Sizes::default());
+        sizes.add(vec![("a".into(), 30), ("c".into(), 3)], entries.iter());
+        entries
+            .iter_mut()
+            .filter(|entry| entry.name == "c")
+            .for_each(|entry| entry.modified = None);
+        sizes.show_in(&mut entries);
+        let counted = entries.iter().filter(|entry| entry.counted).map(|entry| entry.size);
+        assert_eq!(counted.collect::<Vec<_>>(), [30]);
     }
 
     /// Scenario: Size of selected folders

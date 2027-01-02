@@ -158,9 +158,9 @@ pub fn refuses(command: &str, here: &Place, other: &Place) -> bool {
     match command {
         "copy" => is_inside(other),
         "move" | "new-link" => is_inside(here) || is_inside(other),
-        "rename" | "rename-many" | "new-folder" | "edit" | "permissions" | "trash" | "delete" => {
-            is_inside(here)
-        }
+        // VS Code would save into the temporary folder, which is removed later.
+        "rename" | "rename-many" | "new-folder" | "edit" | "permissions" | "trash" | "delete"
+        | "open-vscode" => is_inside(here),
         _ => false,
     }
 }

@@ -20,14 +20,14 @@ use std::cell::{Cell, OnceCell, RefCell};
 use std::path::PathBuf;
 use std::rc::{Rc, Weak};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use ferro_bridge::{Sharing, media};
 use ferro_common::arguments::Opening;
 use ferro_common::ask::{MOVE_TO_TRASH, TRASH};
 use ferro_common::bindings::Bindings;
 use ferro_common::text;
-use ferro_common::tools::archive;
+use ferro_common::tools::{Watch, archive};
 use ferro_common::work::{About, ServerJob, find_target};
 use ferro_core::{
     Config, Engine, Error, Interrupted, Job, JobKind, Options as JobOptions, Outcome, Plan, Report,
@@ -62,6 +62,8 @@ struct App {
     jobs: Rc<Jobs>,
     note: Rc<Note>,
     closing: Cell<bool>,
+    /// Work of the functions of both apps that still runs.
+    work: RefCell<Vec<Arc<Watch>>>,
     menus: menu::Menus,
     command: command::CommandLine,
     connections: RefCell<Vec<Arc<Connection>>>,
@@ -165,6 +167,7 @@ pub fn open(app: &gtk::Application, opening: &Opening) {
         jobs,
         note: Note::new(),
         closing: Cell::new(false),
+        work: RefCell::default(),
         menus: menu::Menus::new(),
         command: command::CommandLine::new(),
         connections: RefCell::default(),
