@@ -27,6 +27,9 @@ pub struct Server {
 
 impl Drop for Server {
     fn drop(&mut self) {
+        if std::thread::panicking() {
+            eprintln!("LOG of {}\n{}\nEND", self.port, fs::read_to_string(self.path("log")).unwrap_or_default());
+        }
         self.stop();
     }
 }
@@ -50,7 +53,7 @@ impl Server {
         let config = format!(
             "ListenAddress 127.0.0.1\nPort {port}\nHostKey {at}/hosts/ecdsa\n\
              HostKey {at}/hosts/ed25519\nAuthorizedKeysFile {at}/allowed\nStrictModes no\n\
-             PermitRootLogin yes\nPidFile none\nUsePAM no\nPasswordAuthentication yes\n\
+             PermitRootLogin yes\nPidFile none\nLogLevel DEBUG2\nUsePAM no\nPasswordAuthentication yes\n\
              Subsystem sftp internal-sftp\nForceCommand internal-sftp -d {at}/home\n"
         );
         fs::write(root.join("config"), config).unwrap();
@@ -64,8 +67,16 @@ impl Server {
         let start = Instant::now();
         // Windows needs seconds to say that nobody listens.
         while start.elapsed() < Duration::from_secs(20) {
-            if TcpStream::connect_timeout(&at, Duration::from_millis(200)).is_ok() {
-                return child;
+            if let Ok(mut stream) = TcpStream::connect_timeout(&at, Duration::from_millis(200)) {
+                if std::env::var("FERRO_BANNER").is_err() {
+                    return child;
+                }
+                stream.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+                let mut first = [0; 4];
+                match std::io::Read::read_exact(&mut stream, &mut first) {
+                    Ok(()) => return child,
+                    Err(e) => eprintln!("NO GREETING after {:?}: {e}", start.elapsed()),
+                }
             }
             std::thread::sleep(Duration::from_millis(25));
         }
