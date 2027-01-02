@@ -16,7 +16,7 @@ impl App {
         self.closing.set(true);
         self.jobs.cancel_all();
         self.command.kill();
-        self.work.borrow().iter().for_each(|watch| watch.stop());
+        self.work.borrow().iter().for_each(|(watch, _)| watch.stop());
         let weak = Rc::downgrade(self);
         // Jobs clean up first. Other work can hang on a dead network, so it gets less time.
         let limit = Instant::now() + Duration::from_secs(3);
@@ -58,6 +58,13 @@ impl App {
             self.options.borrow_mut().save_folders(places, &self.options_file);
             return glib::Propagation::Proceed;
         }
+        // A question would wait behind the window of the work.
+        let work = self.work.borrow();
+        if let Some((_, hint)) = work.iter().find(|(_, hint)| hint.root().is_some()) {
+            hint.set_visible(true);
+            return glib::Propagation::Stop;
+        }
+        drop(work);
         if self.jobs.count() == 0 && self.is_working() {
             let text = "If you close Ferro now, it stops in the middle.";
             let mut sheet = Sheet::new("Ferro is still working", text);

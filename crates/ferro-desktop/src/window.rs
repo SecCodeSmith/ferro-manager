@@ -62,8 +62,8 @@ struct App {
     jobs: Rc<Jobs>,
     note: Rc<Note>,
     closing: Cell<bool>,
-    /// Work of the functions of both apps that still runs.
-    work: RefCell<Vec<Arc<Watch>>>,
+    /// Work of the functions of both apps that still runs, with a hint in its window.
+    work: RefCell<Vec<(Arc<Watch>, gtk::Label)>>,
     menus: menu::Menus,
     command: command::CommandLine,
     connections: RefCell<Vec<Arc<Connection>>>,

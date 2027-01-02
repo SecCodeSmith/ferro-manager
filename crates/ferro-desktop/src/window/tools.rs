@@ -181,6 +181,9 @@ impl App {
         let mut sheet = Sheet::new(&work.title, "");
         let text = paragraph("");
         sheet.add(&text);
+        let hint = paragraph("Ferro can close after this. Wait, or stop it here.");
+        hint.set_visible(false);
+        sheet.add(&hint);
         let stopped = Arc::clone(&watch);
         sheet.button(&self.sheets, work.stop, Look::Plain, move || stopped.stop());
         let root = sheet.root();
@@ -195,11 +198,11 @@ impl App {
             }
             _ => glib::ControlFlow::Break,
         });
-        self.work.borrow_mut().push(Arc::clone(&watch));
+        self.work.borrow_mut().push((Arc::clone(&watch), hint));
         let (app, seen, run) = (Rc::clone(self), Arc::clone(&watch), work.run);
         glib::spawn_future_local(async move {
             let next = slow::run(move || run(&seen)).await.unwrap_or(Next::Nothing);
-            app.work.borrow_mut().retain(|other| !Arc::ptr_eq(other, &watch));
+            app.work.borrow_mut().retain(|(other, _)| !Arc::ptr_eq(other, &watch));
             app.sheets.dismiss(&root);
             if work.keeps_partial || !watch.is_stopped() {
                 app.follow(next);

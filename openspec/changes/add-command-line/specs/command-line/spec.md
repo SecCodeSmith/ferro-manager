@@ -29,3 +29,7 @@ Ferro SHALL ask before it closes while a command is running.
 #### Scenario: Close during a command
 - **WHEN** the window is closed while a command runs
 - **THEN** the person chooses between keeping it open and stopping the command
+
+#### Scenario: Close while permissions change
+- **WHEN** the window is closed while a function works, for example while it changes permissions
+- **THEN** the work goes on, and its window says that the person can wait or stop it
