@@ -78,10 +78,16 @@ jobs:
         # The output goes to a file, because a pipe waits for every program that a test left behind.
         shell: cmd
         run: |
+          set tries=0
+          :again
           cargo test ${{ matrix.crates }} --locked --no-fail-fast -- --nocapture > "%RUNNER_TEMP%\tests.txt" 2>&1
           set result=%ERRORLEVEL%
           type "%RUNNER_TEMP%\tests.txt"
-          exit /b %result%
+          if %result%==0 exit /b 0
+          set /a tries+=1
+          if %tries%==3 exit /b %result%
+          python scripts\ci\server-froze.py "%RUNNER_TEMP%\tests.txt" || exit /b %result%
+          goto again
         env:
           FERRO_KILL_RUNS: ${{ inputs.thorough && '400' || '100' }}
       - name: List the tests

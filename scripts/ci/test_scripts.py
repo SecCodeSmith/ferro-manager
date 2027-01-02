@@ -277,5 +277,25 @@ class Comment(Repository):
         self.assertNotIn("@someone", body)
 
 
+class ServerFroze(Repository):
+    def check(self, ok, text):
+        (self.work / "tests.txt").write_text(text)
+        self.run_in(HERE / "server-froze.py", "tests.txt", ok=ok)
+
+    def test_reasons(self):
+        end = "test result: FAILED. 1 passed\nerror: 1 target failed:\n"
+        froze = (
+            "thread 'a' (1) panicked at tests\\a.rs:1:2:\n"
+            'called `Result::unwrap()` on an `Err` value: Unreachable { host: "127.0.0.1", '
+            'reason: "Timed out waiting on socket" }\ntest a ... FAILED\n'
+        )
+        other = "thread 'b' (1) panicked at tests\\a.rs:3:4:\nassertion failed\ntest b ... FAILED\n"
+        self.check(True, froze + end)
+        self.check(False, froze + other + end)
+        self.check(False, other + end)
+        self.check(False, froze + end.replace("1 target", "2 targets"))
+        self.check(False, "test a ... ok\nerror: could not compile\n")
+
+
 if __name__ == "__main__":
     unittest.main()
