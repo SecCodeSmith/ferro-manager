@@ -972,8 +972,13 @@ fn folder_sizes() {
     };
     test.app.active_panel().refresh();
     test.settle();
-    test.app.active_panel().cursor = 0;
-    assert_eq!(count(&mut test), "3 folders hold 2.9 KB.");
+    // Windows lists the new time of a folder only after something has opened it.
+    for _ in 0..2 {
+        test.app.active_panel().cursor = 0;
+        assert_eq!(count(&mut test), "3 folders hold 2.9 KB.");
+        test.app.active_panel().refresh();
+        test.settle();
+    }
     fs::create_dir(test.root.join("from/new")).unwrap();
     test.app.active_panel().refresh();
     test.settle();
