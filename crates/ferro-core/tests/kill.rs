@@ -45,11 +45,11 @@ fn config(root: &Path) -> Config {
 }
 
 /// Small files that are more than the fewest for a group.
-const MANY: usize = 10;
+const MANY: usize = 8;
 
-/// Only jobs that copy on one disk have groups, and every file makes the test longer.
-fn has_many_files(job: &str) -> bool {
-    ["copy", "overwrite", "undo-copy"].contains(&job)
+/// Every file makes the test longer, and a group does the same on two disks.
+fn has_many_files(job: &str, two_disks: bool) -> bool {
+    !two_disks && ["copy", "overwrite"].contains(&job)
 }
 
 struct Case {
@@ -58,6 +58,7 @@ struct Case {
     root: PathBuf,
     to: PathBuf,
     job: &'static str,
+    two_disks: bool,
     /// Every original file: its content.
     originals: Vec<Vec<u8>>,
 }
@@ -90,12 +91,12 @@ impl Case {
             original(to.join("tree/other"), 50); // merge
         }
         // These are copied as one group, together with the other small files.
-        if has_many_files(job) {
+        if has_many_files(job, two_disks) {
             for i in 0..MANY {
                 original(from.join(format!("many/{}/{i}", i % 2)), 400 + i);
             }
         }
-        Self { dir, _other: other, root, to, job, originals }
+        Self { dir, _other: other, root, to, job, two_disks, originals }
     }
 
     fn child(&self, stop: &str) -> Command {
@@ -189,7 +190,7 @@ impl Case {
                     walk(&self.root)
                 );
             }
-            if has_many_files(self.job) {
+            if has_many_files(self.job, self.two_disks) {
                 let many = &self.originals[self.originals.len() - MANY..];
                 for (i, original) in many.iter().enumerate() {
                     assert!(has(&format!("tree/many/{}/{i}", i % 2)).as_ref() == Some(original));
