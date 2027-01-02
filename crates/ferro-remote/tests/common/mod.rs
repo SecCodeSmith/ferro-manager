@@ -9,7 +9,7 @@ mod system;
 mod system;
 
 use std::fs;
-use std::net::{SocketAddr, TcpListener, TcpStream};
+use std::net::TcpListener;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -44,7 +44,19 @@ impl Server {
         run("ssh-keygen", &["-q", "-t", "ecdsa", "-N", "", "-f", &text(&root.join("hosts/ecdsa"))]);
         let key = Keys::new(root.join("ssh")).create("id_test", "test", "").unwrap();
         fs::write(root.join("allowed"), format!("{}\n", key.public)).unwrap();
-        let port = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+        // Another test can get the same free port before this server uses it.
+        for _ in 0..10 {
+            let port = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+            if let Some(child) = Self::spawn(root, port) {
+                return Self { dir, port, child };
+            }
+        }
+        panic!("sshd: {}", fs::read_to_string(root.join("log")).unwrap());
+    }
+
+    /// `None` if the port is in use. Only the log tells whether this server is the one that
+    /// answers there, and not the server of another test.
+    fn spawn(root: &Path, port: u16) -> Option<Sshd> {
         let at = there(root);
         let at = at.display();
         let config = format!(
@@ -54,22 +66,21 @@ impl Server {
              Subsystem sftp internal-sftp\nForceCommand internal-sftp -d {at}/home\n"
         );
         fs::write(root.join("config"), config).unwrap();
-        let child = Self::spawn(root, port);
-        Self { dir, port, child }
-    }
-
-    fn spawn(root: &Path, port: u16) -> Sshd {
-        let child = Sshd::start(root);
-        let at = SocketAddr::from(([127, 0, 0, 1], port));
+        let mut child = Sshd::start(root);
         let start = Instant::now();
-        // Windows needs seconds to say that nobody listens.
+        // Windows needs seconds to start it.
         while start.elapsed() < Duration::from_secs(20) {
-            if TcpStream::connect_timeout(&at, Duration::from_millis(200)).is_ok() {
-                return child;
+            let log = fs::read_to_string(root.join("log")).unwrap_or_default();
+            if log.contains(&format!("Server listening on 127.0.0.1 port {port}")) {
+                return Some(child);
+            }
+            if log.contains("Cannot bind any address") {
+                break;
             }
             std::thread::sleep(Duration::from_millis(25));
         }
-        panic!("sshd: {}", fs::read_to_string(root.join("log")).unwrap());
+        child.stop();
+        None
     }
 
     /// Stops the server and every session.
